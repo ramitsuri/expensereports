@@ -1,5 +1,6 @@
 package com.ramitsuri.expensereports.ui.dashboard
 
+import com.ramitsuri.expensereports.model.ClientConfig
 import com.ramitsuri.expensereports.model.CurrentBalance
 import com.ramitsuri.expensereports.model.MonthYear
 import com.ramitsuri.expensereports.model.Report
@@ -11,6 +12,7 @@ import kotlinx.datetime.Month
 import org.junit.Test
 import java.math.BigDecimal
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -598,5 +600,213 @@ class DashboardDataTransformerTest {
         assertEquals(105000.0, summary.currentNetWorth, 0.01)
         assertEquals(5000.0, summary.previousMonthDelta, 0.01)
         assertEquals(2, summary.trailingHistory.size)
+    }
+
+    @Test
+    fun testCustomClientConfig_groupNamesAndLimitsAndExclusions() {
+        val config =
+            ClientConfig(
+                excludedTopExpenseAccounts = listOf("Expenses:Housing", "Expenses:Utilities"),
+                cashGroupName = "Liquid Funds",
+                creditCardsGroupName = "Cards",
+                retirementGroupName = "Investments",
+                travelGroupName = "Vacations",
+                topExpensesLimit = 2,
+                recentTransactionsLimit = 2,
+            )
+
+        val balances =
+            listOf(
+                CurrentBalance(name = "Bank Account", balance = BigDecimal("5000.00"), groupName = "Liquid Funds"),
+                CurrentBalance(name = "Credit Card", balance = BigDecimal("-500.00"), groupName = "Cards"),
+                CurrentBalance(
+                    name = "401k",
+                    balance = BigDecimal("10000.00"),
+                    groupName = "Investments",
+                    annualTarget = BigDecimal("30000.00"),
+                ),
+                CurrentBalance(name = "Hawaii 2026", balance = BigDecimal("-1200.00"), groupName = "Vacations"),
+            )
+
+        val expensesReport =
+            Report(
+                name = "After Deduction Expenses",
+                withCumulativeBalance = false,
+                accounts =
+                    listOf(
+                        Report.Account(name = "Expenses", order = 0, monthTotals = mapOf(oct2026 to BigDecimal("3000.00"))),
+                        Report.Account(name = "Expenses:Housing", order = 1, monthTotals = mapOf(oct2026 to BigDecimal("1500.00"))),
+                        Report.Account(name = "Expenses:Housing:Rent", order = 2, monthTotals = mapOf(oct2026 to BigDecimal("1500.00"))),
+                        Report.Account(name = "Expenses:Utilities:Electric", order = 3, monthTotals = mapOf(oct2026 to BigDecimal("200.00"))),
+                        Report.Account(name = "Expenses:Groceries", order = 4, monthTotals = mapOf(oct2026 to BigDecimal("800.00"))),
+                        Report.Account(name = "Expenses:Dining", order = 5, monthTotals = mapOf(oct2026 to BigDecimal("400.00"))),
+                        Report.Account(name = "Expenses:Entertainment", order = 6, monthTotals = mapOf(oct2026 to BigDecimal("100.00"))),
+                    ),
+            )
+
+        val txs =
+            (1..5).map { i ->
+                Transaction(
+                    id = "$i",
+                    date = LocalDate(2026, 10, i),
+                    description = "Tx $i",
+                    splits =
+                        listOf(
+                            TransactionSplit("Liabilities:Credit Card", BigDecimal("-10.00")),
+                            TransactionSplit("Expenses:Misc", BigDecimal("10.00")),
+                        ),
+                )
+            }
+
+        val state =
+            DashboardDataTransformer.transform(
+                currentMonthYear = oct2026,
+                currentBalances = balances,
+                incomeWithoutGainsReport = null,
+                afterDeductionExpensesReport = expensesReport,
+                savingsRateReport = null,
+                transactions = txs,
+                clientConfig = config,
+            )
+
+        // Custom Working Capital group names
+        assertEquals(5000.0, state.workingCapital.totalCash, 0.01)
+        assertEquals(500.0, state.workingCapital.totalCreditDebt, 0.01)
+        assertEquals(4500.0, state.workingCapital.netLiquidity, 0.01)
+
+        // Custom excluded top expense accounts (Housing & Utilities prefix matching)
+        assertEquals(2, state.topSpendingCategories.size)
+        assertEquals("Groceries", state.topSpendingCategories[0].categoryName)
+        assertEquals("Dining", state.topSpendingCategories[1].categoryName)
+
+        // Custom retirement group name & annualTarget from CurrentBalance
+        assertEquals(1, state.annualContributions.size)
+        assertEquals("401k", state.annualContributions[0].name)
+        assertEquals(30000.0, state.annualContributions[0].targetAmount, 0.01)
+        assertEquals(0.333f, state.annualContributions[0].progressFraction, 0.001f)
+
+        // Custom travel group name
+        assertEquals(1, state.activeTxGroups.size)
+        assertEquals("Hawaii 2026", state.activeTxGroups[0].displayName)
+
+        // Custom recent transactions limit = 2
+        assertEquals(2, state.recentTransactionsPreview.size)
+    }
+
+    @Test
+    fun testAnnualTargetResolutionAndEdgeCases() {
+        val balances =
+            listOf(
+                CurrentBalance(
+                    name = "Server Target 401k",
+                    balance = BigDecimal("5000.00"),
+                    groupName = "Retirement",
+                    annualTarget = BigDecimal("25000.00"),
+                ),
+                CurrentBalance(
+                    name = "Map Target 401k",
+                    balance = BigDecimal("5000.00"),
+                    groupName = "Retirement",
+                    annualTarget = BigDecimal("25000.00"),
+                ),
+                CurrentBalance(name = "Legacy 401k", balance = BigDecimal("5000.00"), groupName = "Retirement", annualTarget = null),
+                CurrentBalance(name = "Legacy HSA", balance = BigDecimal("1000.00"), groupName = "Retirement", annualTarget = null),
+                CurrentBalance(name = "Legacy IRA", balance = BigDecimal("1000.00"), groupName = "Retirement", annualTarget = null),
+                CurrentBalance(
+                    name = "Zero Target",
+                    balance = BigDecimal("1000.00"),
+                    groupName = "Retirement",
+                    annualTarget = BigDecimal("0.00"),
+                ),
+                CurrentBalance(
+                    name = "Negative Target",
+                    balance = BigDecimal("1000.00"),
+                    groupName = "Retirement",
+                    annualTarget = BigDecimal("-100.00"),
+                ),
+                CurrentBalance(
+                    name = "Unknown Retirement Account",
+                    balance = BigDecimal("1000.00"),
+                    groupName = "Retirement",
+                    annualTarget = null,
+                ),
+            )
+
+        val overrideMap = mapOf("Map Target 401k" to 35000.0)
+
+        val state =
+            DashboardDataTransformer.transform(
+                currentMonthYear = oct2026,
+                currentBalances = balances,
+                incomeWithoutGainsReport = null,
+                afterDeductionExpensesReport = null,
+                savingsRateReport = null,
+                transactions = emptyList(),
+                annualTargets = overrideMap,
+            )
+
+        // 1. Server target: 25000.0
+        val serverTargetItem = state.annualContributions.first { it.name == "Server Target 401k" }
+        assertEquals(25000.0, serverTargetItem.targetAmount, 0.01)
+        assertEquals(0.2f, serverTargetItem.progressFraction, 0.01f)
+
+        // 2. Override map takes priority over server target: 35000.0
+        val mapTargetItem = state.annualContributions.first { it.name == "Map Target 401k" }
+        assertEquals(35000.0, mapTargetItem.targetAmount, 0.01)
+
+        // 3. Legacy heuristic for 401k when annualTarget == null: 23500.0
+        val legacy401k = state.annualContributions.first { it.name == "Legacy 401k" }
+        assertEquals(23500.0, legacy401k.targetAmount, 0.01)
+
+        // 4. Legacy heuristic for HSA when annualTarget == null: 8550.0
+        val legacyHsa = state.annualContributions.first { it.name == "Legacy HSA" }
+        assertEquals(8550.0, legacyHsa.targetAmount, 0.01)
+
+        // 5. Legacy heuristic for IRA when annualTarget == null: 7000.0
+        val legacyIra = state.annualContributions.first { it.name == "Legacy IRA" }
+        assertEquals(7000.0, legacyIra.targetAmount, 0.01)
+
+        // 6. Target == 0.0 -> progressFraction == 0f, targetAmount == 0.0
+        val zeroTarget = state.annualContributions.first { it.name == "Zero Target" }
+        assertEquals(0.0, zeroTarget.targetAmount, 0.01)
+        assertEquals(0f, zeroTarget.progressFraction, 0.0f)
+        assertFalse(zeroTarget.progressFraction.isNaN())
+        assertFalse(zeroTarget.progressFraction.isInfinite())
+
+        // 7. Negative target -> progressFraction == 0f
+        val negTarget = state.annualContributions.first { it.name == "Negative Target" }
+        assertEquals(-100.0, negTarget.targetAmount, 0.01)
+        assertEquals(0f, negTarget.progressFraction, 0.0f)
+
+        // 8. Unknown account with annualTarget == null -> legacy fallback else 0.0
+        val unknownItem = state.annualContributions.first { it.name == "Unknown Retirement Account" }
+        assertEquals(0.0, unknownItem.targetAmount, 0.01)
+        assertEquals(0f, unknownItem.progressFraction, 0.0f)
+    }
+
+    @Test
+    fun testDefaultClientConfigPreservesPriorBehavior() {
+        val defaultConfig = ClientConfig()
+        val stateWithDefaultConfig =
+            DashboardDataTransformer.transform(
+                currentMonthYear = oct2026,
+                currentBalances = emptyList(),
+                incomeWithoutGainsReport = null,
+                afterDeductionExpensesReport = null,
+                savingsRateReport = null,
+                transactions = emptyList(),
+                clientConfig = defaultConfig,
+            )
+        val stateWithoutConfig =
+            DashboardDataTransformer.transform(
+                currentMonthYear = oct2026,
+                currentBalances = emptyList(),
+                incomeWithoutGainsReport = null,
+                afterDeductionExpensesReport = null,
+                savingsRateReport = null,
+                transactions = emptyList(),
+            )
+
+        assertEquals(stateWithoutConfig, stateWithDefaultConfig)
     }
 }

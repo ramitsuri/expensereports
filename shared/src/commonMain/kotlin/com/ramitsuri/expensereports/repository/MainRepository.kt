@@ -51,6 +51,7 @@ class MainRepository internal constructor(
             refreshCurrentBalances(fetchFromStart),
             refreshReports(fetchFromStart),
             refreshRunInfo(),
+            refreshClientConfig(),
         ).let { results ->
             if (fetchFromStart && results.all { successful -> successful }) {
                 settings.setLastFullFetchTime(clock.now())
@@ -170,6 +171,14 @@ class MainRepository internal constructor(
         } else {
             return false
         }
+    }
+
+    private suspend fun refreshClientConfig(): Boolean {
+        val baseUrl = settings.getBaseUrl()
+        api.getClientConfig(baseUrl = baseUrl).onSuccess { clientConfig ->
+            settings.setClientConfig(clientConfig)
+        }
+        return true
     }
 
     private suspend fun getRunInfo(): RunInfo? {

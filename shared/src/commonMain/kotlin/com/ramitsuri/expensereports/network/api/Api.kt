@@ -1,5 +1,6 @@
 package com.ramitsuri.expensereports.network.api
 
+import com.ramitsuri.expensereports.model.ClientConfig
 import com.ramitsuri.expensereports.model.CurrentBalance
 import com.ramitsuri.expensereports.model.MonthYear
 import com.ramitsuri.expensereports.model.Report
@@ -23,4 +24,6 @@ internal interface Api {
     ): Result<List<Report>>
 
     suspend fun getRunInfo(baseUrl: String): Result<RunInfo>
+
+    suspend fun getClientConfig(baseUrl: String): Result<ClientConfig>
 }

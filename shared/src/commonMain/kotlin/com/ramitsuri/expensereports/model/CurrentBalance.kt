@@ -20,4 +20,8 @@ data class CurrentBalance(
     @SerialName("group_name")
     @ColumnInfo(name = "group_name")
     val groupName: String,
+    @SerialName("annual_target")
+    @ColumnInfo(name = "annual_target")
+    @Serializable(with = BigDecimalSerializer::class)
+    val annualTarget: BigDecimal? = null,
 )

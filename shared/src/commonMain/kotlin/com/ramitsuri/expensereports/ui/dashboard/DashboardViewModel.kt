@@ -73,7 +73,8 @@ class DashboardViewModel(
                     monthYears = monthYears,
                 ),
                 settings.getIsPrivacyMaskedFlow(),
-            ) { currentBalances, incomeReport, expensesReport, savingsReport, transactions, netWorthReport, isMasked ->
+                settings.getClientConfigFlow(),
+            ) { currentBalances, incomeReport, expensesReport, savingsReport, transactions, netWorthReport, isMasked, clientConfig ->
                 DashboardDataTransformer.transform(
                     currentMonthYear = now,
                     currentBalances = currentBalances,
@@ -82,6 +83,7 @@ class DashboardViewModel(
                     savingsRateReport = savingsReport,
                     transactions = transactions,
                     netWorthReport = netWorthReport,
+                    clientConfig = clientConfig,
                 ).copy(
                     isLoading = refreshing,
                     isSensitiveDataMasked = isMasked,

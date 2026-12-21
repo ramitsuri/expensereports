@@ -1,5 +1,6 @@
 package com.ramitsuri.expensereports.settings
 
+import com.ramitsuri.expensereports.model.ClientConfig
 import com.ramitsuri.expensereports.model.RunInfo
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -153,6 +154,30 @@ class Settings internal constructor(
 
     suspend fun setIsPrivacyMasked(masked: Boolean) {
         keyValueStore.putBoolean(Key.IS_PRIVACY_MASKED, masked)
+    }
+
+    suspend fun setClientConfig(clientConfig: ClientConfig) {
+        keyValueStore.putString(Key.CLIENT_CONFIG, json.encodeToString(ClientConfig.serializer(), clientConfig))
+    }
+
+    suspend fun getClientConfig(): ClientConfig {
+        return getClientConfigFlow().first()
+    }
+
+    fun getClientConfigFlow(): Flow<ClientConfig> {
+        return keyValueStore
+            .getStringFlow(Key.CLIENT_CONFIG, null)
+            .map {
+                if (it == null) {
+                    ClientConfig()
+                } else {
+                    try {
+                        json.decodeFromString(ClientConfig.serializer(), it)
+                    } catch (e: Exception) {
+                        ClientConfig()
+                    }
+                }
+            }
     }
 
     private val distantPast = Instant.parse("2000-01-01T12:00:00Z")

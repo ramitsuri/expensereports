@@ -23,7 +23,7 @@ import kotlinx.serialization.json.Json
         Transaction::class,
         CurrentBalance::class,
     ],
-    version = 1,
+    version = 2,
     exportSchema = true,
 )
 @TypeConverters(DatabaseConverters::class)

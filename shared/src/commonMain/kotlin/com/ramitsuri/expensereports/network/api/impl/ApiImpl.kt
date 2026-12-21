@@ -1,5 +1,6 @@
 package com.ramitsuri.expensereports.network.api.impl
 
+import com.ramitsuri.expensereports.model.ClientConfig
 import com.ramitsuri.expensereports.model.CurrentBalance
 import com.ramitsuri.expensereports.model.MonthYear
 import com.ramitsuri.expensereports.model.Report
@@ -114,6 +115,12 @@ internal class ApiImpl(
     override suspend fun getRunInfo(baseUrl: String): Result<RunInfo> {
         return apiRequest(ioDispatcher) {
             httpClient.get("$baseUrl/info.json")
+        }
+    }
+
+    override suspend fun getClientConfig(baseUrl: String): Result<ClientConfig> {
+        return apiRequest(ioDispatcher) {
+            httpClient.get("$baseUrl/client_config.json")
         }
     }
 

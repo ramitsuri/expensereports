@@ -10,4 +10,5 @@ enum class Key(val value: String) {
     LAST_MONTH_END_INCOME_EXPENSES_NOTIFICATION("last_month_end_income_expenses_notification"),
     RUN_INFO("run_info"),
     IS_PRIVACY_MASKED("is_privacy_masked"),
+    CLIENT_CONFIG("client_config"),
 }

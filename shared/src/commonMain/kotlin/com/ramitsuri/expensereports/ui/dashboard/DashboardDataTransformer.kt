@@ -1,5 +1,6 @@
 package com.ramitsuri.expensereports.ui.dashboard
 
+import com.ramitsuri.expensereports.model.ClientConfig
 import com.ramitsuri.expensereports.model.CurrentBalance
 import com.ramitsuri.expensereports.model.MonthYear
 import com.ramitsuri.expensereports.model.Report
@@ -17,10 +18,11 @@ object DashboardDataTransformer {
         transactions: List<Transaction>,
         annualTargets: Map<String, Double> = emptyMap(),
         netWorthReport: Report? = null,
+        clientConfig: ClientConfig = ClientConfig(),
     ): DashboardUiState {
         // 1. Working Capital
-        val cashBalances = currentBalances.filter { it.groupName.equals("Cash", ignoreCase = true) }
-        val creditBalances = currentBalances.filter { it.groupName.equals("Credit Cards", ignoreCase = true) }
+        val cashBalances = currentBalances.filter { it.groupName.equals(clientConfig.cashGroupName, ignoreCase = true) }
+        val creditBalances = currentBalances.filter { it.groupName.equals(clientConfig.creditCardsGroupName, ignoreCase = true) }
 
         val totalCash = cashBalances.sumOf { it.balance }.toDouble()
         val totalCreditDebt = creditBalances.sumOf { it.balance.abs() }.toDouble()
@@ -183,9 +185,11 @@ object DashboardDataTransformer {
                 val categoryAccounts =
                     directChildren
                         .ifEmpty { allChildren }
-                        .filterNot {
-                            it.name.equals(RENT_ACCOUNT_NAME, ignoreCase = true) ||
-                                it.name.startsWith("$RENT_ACCOUNT_NAME:", ignoreCase = true)
+                        .filterNot { account ->
+                            clientConfig.excludedTopExpenseAccounts.any { excluded ->
+                                account.name.equals(excluded, ignoreCase = true) ||
+                                    account.name.startsWith("$excluded:", ignoreCase = true)
+                            }
                         }
 
                 val pastMonths = allMonths.filter { it < currentMonthYear }.takeLast(3)
@@ -204,22 +208,22 @@ object DashboardDataTransformer {
                         percentageOfTotal = pct,
                     )
                 }.sortedByDescending { it.currentAmount }
-                    .take(5)
+                    .take(clientConfig.topExpensesLimit.coerceAtLeast(0))
             } else {
                 emptyList()
             }
 
         // 4. Annual Contributions (Retirement / HSA)
-        val retirementBalances = currentBalances.filter { it.groupName.equals("Retirement", ignoreCase = true) }
+        val retirementBalances = currentBalances.filter { it.groupName.equals(clientConfig.retirementGroupName, ignoreCase = true) }
         val annualContributions =
             retirementBalances.map { item ->
                 val current = item.balance.abs().toDouble()
                 val target =
-                    annualTargets[item.name] ?: when {
+                    annualTargets[item.name] ?: item.annualTarget?.toDouble() ?: when {
                         item.name.contains("401", ignoreCase = true) -> 23500.0
                         item.name.contains("HSA", ignoreCase = true) -> 8550.0
                         item.name.contains("IRA", ignoreCase = true) -> 7000.0
-                        else -> 23500.0
+                        else -> 0.0
                     }
                 val fraction = if (target > 0.0) (current / target).toFloat().coerceIn(0f, 1f) else 0f
                 AnnualContributionProgress(
@@ -231,7 +235,7 @@ object DashboardDataTransformer {
             }
 
         // 5. Trip Groups & Recent Activity Previews
-        val travelBalances = currentBalances.filter { it.groupName.equals("Travel", ignoreCase = true) }
+        val travelBalances = currentBalances.filter { it.groupName.equals(clientConfig.travelGroupName, ignoreCase = true) }
         val activeTxGroups =
             travelBalances.map {
                 TxGroupSummary(
@@ -244,7 +248,7 @@ object DashboardDataTransformer {
         val recentTransactionsPreview =
             transactions
                 .sortedByDescending { it.date }
-                .take(3)
+                .take(clientConfig.recentTransactionsLimit.coerceAtLeast(0))
                 .map { tx ->
                     val toAccount = tx.toSplits().firstOrNull()?.accountName?.split(":")?.lastOrNull()
                     val fromAccount = tx.fromSplits().firstOrNull()?.accountName?.split(":")?.lastOrNull()
@@ -331,6 +335,4 @@ object DashboardDataTransformer {
     private fun MonthYear.toShortLabel(): String {
         return month.name.take(3).lowercase().replaceFirstChar { it.uppercase() }
     }
-
-    private const val RENT_ACCOUNT_NAME = "Expenses:Apartment Rent"
 }
