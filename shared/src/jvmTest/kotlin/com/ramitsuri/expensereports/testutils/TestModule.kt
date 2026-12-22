@@ -18,6 +18,10 @@ import kotlin.uuid.Uuid
 @OptIn(ExperimentalUuidApi::class)
 val testModule =
     module {
+        single<kotlinx.coroutines.CoroutineDispatcher>(qualifier = KoinQualifier.IO_DISPATCHER) {
+            kotlinx.coroutines.Dispatchers.Unconfined
+        }
+
         factory<HttpClientEngine> {
             HttpClient(Java)
             Java.create()

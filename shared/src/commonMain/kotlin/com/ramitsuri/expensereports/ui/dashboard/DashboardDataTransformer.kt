@@ -22,7 +22,10 @@ object DashboardDataTransformer {
     ): DashboardUiState {
         // 1. Working Capital
         val cashBalances = currentBalances.filter { it.groupName.equals(clientConfig.cashGroupName, ignoreCase = true) }
-        val creditBalances = currentBalances.filter { it.groupName.equals(clientConfig.creditCardsGroupName, ignoreCase = true) }
+        val creditBalances =
+            currentBalances.filter {
+                it.groupName.equals(clientConfig.creditCardsGroupName, ignoreCase = true)
+            }
 
         val totalCash = cashBalances.sumOf { it.balance }.toDouble()
         val totalCreditDebt = creditBalances.sumOf { it.balance.abs() }.toDouble()
@@ -214,7 +217,10 @@ object DashboardDataTransformer {
             }
 
         // 4. Annual Contributions (Retirement / HSA)
-        val retirementBalances = currentBalances.filter { it.groupName.equals(clientConfig.retirementGroupName, ignoreCase = true) }
+        val retirementBalances =
+            currentBalances.filter {
+                it.groupName.equals(clientConfig.retirementGroupName, ignoreCase = true)
+            }
         val annualContributions =
             retirementBalances.map { item ->
                 val current = item.balance.abs().toDouble()
@@ -235,7 +241,13 @@ object DashboardDataTransformer {
             }
 
         // 5. Trip Groups & Recent Activity Previews
-        val travelBalances = currentBalances.filter { it.groupName.equals(clientConfig.travelGroupName, ignoreCase = true) }
+        val travelBalances =
+            currentBalances.filter {
+                it.groupName.equals(
+                    clientConfig.travelGroupName,
+                    ignoreCase = true,
+                )
+            }
         val activeTxGroups =
             travelBalances.map {
                 TxGroupSummary(

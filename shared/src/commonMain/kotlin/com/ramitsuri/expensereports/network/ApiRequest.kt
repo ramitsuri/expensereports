@@ -7,6 +7,7 @@ import io.ktor.client.statement.HttpResponse
 import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.withContext
+import kotlin.coroutines.cancellation.CancellationException
 
 internal suspend inline fun <reified T> apiRequest(
     ioDispatcher: CoroutineDispatcher,
@@ -43,6 +44,7 @@ internal suspend inline fun <reified T> apiRequest(
                 }
             }
         } catch (e: Exception) {
+            if (e is CancellationException) throw e
             if (e is java.io.IOException) {
                 logE(TAG, e) { "Failed: probably connectivity issues" }
                 Result.failure(NoInternetException)

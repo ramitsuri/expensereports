@@ -10,6 +10,8 @@ import com.ramitsuri.expensereports.network.api.Api
 import com.ramitsuri.expensereports.settings.Settings
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.Month
 import kotlinx.datetime.TimeZone
@@ -29,37 +31,44 @@ class MainRepository internal constructor(
     private val clock: Clock,
     private val timeZone: TimeZone,
 ) {
-    suspend fun refresh(forced: Boolean = false) {
-        val now = clock.now()
-        val lastFetch = settings.getLastFetchTime()
-        val runInfo = getRunInfo()
-        if (runInfo == null) {
-            if ((now.minus(lastFetch) < 6.hours) && !forced) {
-                logI(TAG) { "Skipping refresh, less than 6 hours since last fetch" }
-                return
+    private val refreshMutex = Mutex()
+
+    suspend fun refresh(forced: Boolean = false) =
+        refreshMutex.withLock {
+            val now = clock.now()
+            val lastFetch = settings.getLastFetchTime()
+            if (!forced) {
+                val runInfo = getRunInfo()
+                if (runInfo == null) {
+                    if (now.minus(lastFetch) < 6.hours) {
+                        logI(TAG) { "Skipping refresh, less than 6 hours since last fetch" }
+                        return@withLock
+                    }
+                } else {
+                    if (lastFetch > runInfo.lastRunTime) {
+                        logI(TAG) { "Skipping refresh, last fetch time is after last run time" }
+                        return@withLock
+                    }
+                }
             }
-        } else {
-            if (lastFetch > runInfo.lastRunTime) {
-                logI(TAG) { "Skipping refresh, last fetch time is after last run time" }
-                return
+            val fetchFromStart = (now.minus(settings.getLastFullFetchTime()) >= 21.days) || forced
+            logI(TAG) { "Refreshing data, fetchFromStart: $fetchFromStart" }
+            listOf(
+                refreshTransactions(fetchFromStart),
+                refreshCurrentBalances(fetchFromStart),
+                refreshReports(fetchFromStart),
+                refreshRunInfo(),
+                refreshClientConfig(),
+            ).let { results ->
+                if (results.all { successful -> successful }) {
+                    val completedAt = clock.now()
+                    settings.setLastFetchTime(completedAt)
+                    if (fetchFromStart) {
+                        settings.setLastFullFetchTime(completedAt)
+                    }
+                }
             }
         }
-        val fetchFromStart = (now.minus(settings.getLastFullFetchTime()) >= 21.days) || forced
-        logI(TAG) { "Refreshing data, fetchFromStart: $fetchFromStart" }
-        listOf(
-            refreshTransactions(fetchFromStart),
-            refreshCurrentBalances(fetchFromStart),
-            refreshReports(fetchFromStart),
-            refreshRunInfo(),
-            refreshClientConfig(),
-        ).let { results ->
-            if (fetchFromStart && results.all { successful -> successful }) {
-                settings.setLastFullFetchTime(clock.now())
-            } else if (results.all { successful -> successful }) {
-                settings.setLastFetchTime(clock.now())
-            }
-        }
-    }
 
     fun getTransactions(
         description: String?,

@@ -25,6 +25,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.datetime.TimeZone
 import java.math.BigDecimal
+import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.Clock
 
 class HomeViewModel(
@@ -42,7 +43,11 @@ class HomeViewModel(
 
     init {
         viewModelScope.launch {
-            mainRepository.refresh()
+            try {
+                mainRepository.refresh()
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+            }
         }
     }
 
@@ -120,10 +125,16 @@ class HomeViewModel(
     }
 
     fun onRefresh() {
+        if (isRefreshing.value) return
+        isRefreshing.value = true
         viewModelScope.launch {
-            isRefreshing.value = true
-            mainRepository.refresh(forced = true)
-            isRefreshing.value = false
+            try {
+                mainRepository.refresh(forced = true)
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+            } finally {
+                isRefreshing.value = false
+            }
         }
     }
 

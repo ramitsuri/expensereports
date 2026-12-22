@@ -9,14 +9,14 @@ import com.ramitsuri.expensereports.repository.MainRepository
 import com.ramitsuri.expensereports.settings.Settings
 import com.ramitsuri.expensereports.utils.combine
 import com.ramitsuri.expensereports.utils.nowLocal
-import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
-import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
+import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.Clock
 
 class DashboardViewModel(
@@ -30,13 +30,16 @@ class DashboardViewModel(
 
     init {
         viewModelScope.launch {
-            mainRepository.refresh()
+            try {
+                mainRepository.refresh()
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+            }
         }
     }
 
-    @OptIn(ExperimentalCoroutinesApi::class)
-    val viewState =
-        isRefreshing.flatMapLatest { refreshing ->
+    private val dataStateFlow =
+        run {
             val now = MonthYear.now(clock, timeZone)
             val monthYears =
                 (Period.LastThreeYears.toMonthYears(now) + Period.ThisYear.toMonthYears(now)).distinct().sorted()
@@ -74,7 +77,16 @@ class DashboardViewModel(
                 ),
                 settings.getIsPrivacyMaskedFlow(),
                 settings.getClientConfigFlow(),
-            ) { currentBalances, incomeReport, expensesReport, savingsReport, transactions, netWorthReport, isMasked, clientConfig ->
+            ) {
+                    currentBalances,
+                    incomeReport,
+                    expensesReport,
+                    savingsReport,
+                    transactions,
+                    netWorthReport,
+                    isMasked,
+                    clientConfig,
+                ->
                 DashboardDataTransformer.transform(
                     currentMonthYear = now,
                     currentBalances = currentBalances,
@@ -85,10 +97,17 @@ class DashboardViewModel(
                     netWorthReport = netWorthReport,
                     clientConfig = clientConfig,
                 ).copy(
-                    isLoading = refreshing,
                     isSensitiveDataMasked = isMasked,
                 )
             }
+        }
+
+    val viewState =
+        combine(
+            dataStateFlow,
+            isRefreshing,
+        ) { state, refreshing ->
+            state.copy(isLoading = refreshing)
         }.stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5_000),
@@ -96,10 +115,16 @@ class DashboardViewModel(
         )
 
     fun onRefresh() {
+        if (isRefreshing.value) return
+        isRefreshing.value = true
         viewModelScope.launch {
-            isRefreshing.value = true
-            mainRepository.refresh(forced = true)
-            isRefreshing.value = false
+            try {
+                mainRepository.refresh(forced = true)
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+            } finally {
+                isRefreshing.value = false
+            }
         }
     }
 

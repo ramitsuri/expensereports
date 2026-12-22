@@ -634,13 +634,41 @@ class DashboardDataTransformerTest {
                 withCumulativeBalance = false,
                 accounts =
                     listOf(
-                        Report.Account(name = "Expenses", order = 0, monthTotals = mapOf(oct2026 to BigDecimal("3000.00"))),
-                        Report.Account(name = "Expenses:Housing", order = 1, monthTotals = mapOf(oct2026 to BigDecimal("1500.00"))),
-                        Report.Account(name = "Expenses:Housing:Rent", order = 2, monthTotals = mapOf(oct2026 to BigDecimal("1500.00"))),
-                        Report.Account(name = "Expenses:Utilities:Electric", order = 3, monthTotals = mapOf(oct2026 to BigDecimal("200.00"))),
-                        Report.Account(name = "Expenses:Groceries", order = 4, monthTotals = mapOf(oct2026 to BigDecimal("800.00"))),
-                        Report.Account(name = "Expenses:Dining", order = 5, monthTotals = mapOf(oct2026 to BigDecimal("400.00"))),
-                        Report.Account(name = "Expenses:Entertainment", order = 6, monthTotals = mapOf(oct2026 to BigDecimal("100.00"))),
+                        Report.Account(
+                            name = "Expenses",
+                            order = 0,
+                            monthTotals = mapOf(oct2026 to BigDecimal("3000.00")),
+                        ),
+                        Report.Account(
+                            name = "Expenses:Housing",
+                            order = 1,
+                            monthTotals = mapOf(oct2026 to BigDecimal("1500.00")),
+                        ),
+                        Report.Account(
+                            name = "Expenses:Housing:Rent",
+                            order = 2,
+                            monthTotals = mapOf(oct2026 to BigDecimal("1500.00")),
+                        ),
+                        Report.Account(
+                            name = "Expenses:Utilities:Electric",
+                            order = 3,
+                            monthTotals = mapOf(oct2026 to BigDecimal("200.00")),
+                        ),
+                        Report.Account(
+                            name = "Expenses:Groceries",
+                            order = 4,
+                            monthTotals = mapOf(oct2026 to BigDecimal("800.00")),
+                        ),
+                        Report.Account(
+                            name = "Expenses:Dining",
+                            order = 5,
+                            monthTotals = mapOf(oct2026 to BigDecimal("400.00")),
+                        ),
+                        Report.Account(
+                            name = "Expenses:Entertainment",
+                            order = 6,
+                            monthTotals = mapOf(oct2026 to BigDecimal("100.00")),
+                        ),
                     ),
             )
 
@@ -709,9 +737,24 @@ class DashboardDataTransformerTest {
                     groupName = "Retirement",
                     annualTarget = BigDecimal("25000.00"),
                 ),
-                CurrentBalance(name = "Legacy 401k", balance = BigDecimal("5000.00"), groupName = "Retirement", annualTarget = null),
-                CurrentBalance(name = "Legacy HSA", balance = BigDecimal("1000.00"), groupName = "Retirement", annualTarget = null),
-                CurrentBalance(name = "Legacy IRA", balance = BigDecimal("1000.00"), groupName = "Retirement", annualTarget = null),
+                CurrentBalance(
+                    name = "Legacy 401k",
+                    balance = BigDecimal("5000.00"),
+                    groupName = "Retirement",
+                    annualTarget = null,
+                ),
+                CurrentBalance(
+                    name = "Legacy HSA",
+                    balance = BigDecimal("1000.00"),
+                    groupName = "Retirement",
+                    annualTarget = null,
+                ),
+                CurrentBalance(
+                    name = "Legacy IRA",
+                    balance = BigDecimal("1000.00"),
+                    groupName = "Retirement",
+                    annualTarget = null,
+                ),
                 CurrentBalance(
                     name = "Zero Target",
                     balance = BigDecimal("1000.00"),
