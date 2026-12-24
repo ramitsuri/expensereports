@@ -8,7 +8,6 @@ import com.ramitsuri.expensereports.model.MonthYear
 import com.ramitsuri.expensereports.model.Report
 import com.ramitsuri.expensereports.model.ReportNames
 import com.ramitsuri.expensereports.model.RunInfo
-import com.ramitsuri.expensereports.model.Transaction
 import com.ramitsuri.expensereports.network.UnknownErrorException
 import com.ramitsuri.expensereports.network.api.Api
 import com.ramitsuri.expensereports.network.api.TransactionChangesResponse
@@ -199,7 +198,6 @@ class MonthEndIncomeExpenseNotificationHelperTest : BaseTest() {
     }
 
     private class DummyApi : Api {
-        override suspend fun getTransactions(baseUrl: String, since: MonthYear): Result<List<Transaction>> = Result.success(emptyList())
         override suspend fun getAccounts(baseUrl: String): Result<List<Account>> = Result.success(emptyList())
         override suspend fun getTransactionChanges(baseUrl: String, sinceSeq: Long?, epoch: String?): Result<TransactionChangesResponse> = Result.success(TransactionChangesResponse("epoch", 0L, true, emptyList()))
         override suspend fun getCurrentBalances(baseUrl: String, since: MonthYear): Result<List<CurrentBalance>> = Result.success(emptyList())

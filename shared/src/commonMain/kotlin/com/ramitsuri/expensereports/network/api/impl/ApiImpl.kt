@@ -6,7 +6,6 @@ import com.ramitsuri.expensereports.model.CurrentBalance
 import com.ramitsuri.expensereports.model.MonthYear
 import com.ramitsuri.expensereports.model.Report
 import com.ramitsuri.expensereports.model.RunInfo
-import com.ramitsuri.expensereports.model.Transaction
 import com.ramitsuri.expensereports.model.toList
 import com.ramitsuri.expensereports.network.NotFoundException
 import com.ramitsuri.expensereports.network.api.Api
@@ -29,45 +28,6 @@ internal class ApiImpl(
     private val clock: Clock,
     private val timeZone: TimeZone,
 ) : Api {
-    override suspend fun getTransactions(
-        baseUrl: String,
-        since: MonthYear,
-    ): Result<List<Transaction>> =
-        coroutineScope {
-            getMonthYears(since)
-                .map { monthYear ->
-                    async {
-                        getTransactionsForMonthYear(baseUrl, monthYear)
-                    }
-                }
-                .awaitAll()
-                .let { result ->
-                    if (result.all { it.isSuccess }) {
-                        return@coroutineScope Result.success(
-                            result
-                                .map { it.getOrThrow() }
-                                .flatten(),
-                        )
-                    }
-                    val (successes, errors) =
-                        result.partition {
-                            it.getOrNull() != null
-                        }
-                    val errorsOtherThanNotFound =
-                        errors.filterNot {
-                            it.exceptionOrNull() is NotFoundException
-                        }
-                    if (errorsOtherThanNotFound.isEmpty()) {
-                        return@coroutineScope Result.success(
-                            successes
-                                .map { it.getOrThrow() }
-                                .flatten(),
-                        )
-                    }
-                    Result.failure(errorsOtherThanNotFound.firstNotNullOf { it.exceptionOrNull() })
-                }
-        }
-
     override suspend fun getAccounts(baseUrl: String): Result<List<Account>> {
         val trimmed = baseUrl.trimEnd('/')
         return apiRequest(ioDispatcher) {
@@ -153,17 +113,8 @@ internal class ApiImpl(
         }
     }
 
-    private suspend fun getTransactionsForMonthYear(
-        baseUrl: String,
-        monthYear: MonthYear,
-    ) = apiRequest<List<Transaction>>(ioDispatcher) {
-        httpClient.get("$baseUrl/transactions/${monthYear.asTxRoute()}")
-    }
-
     // Fetch for next month included because there might be some data
     private fun getMonthYears(since: MonthYear) = (since..(MonthYear.now(clock, timeZone).next())).toList()
-
-    private fun MonthYear.asTxRoute() = string().split("-").joinToString(separator = "/", postfix = ".json")
 
     private fun getReportsRoutes(forYear: Int) =
         listOf(

@@ -10,7 +10,6 @@ import com.ramitsuri.expensereports.model.CurrentBalance
 import com.ramitsuri.expensereports.model.MonthYear
 import com.ramitsuri.expensereports.model.Report
 import com.ramitsuri.expensereports.model.RunInfo
-import com.ramitsuri.expensereports.model.Transaction
 import com.ramitsuri.expensereports.network.UnknownErrorException
 import com.ramitsuri.expensereports.network.api.Api
 import com.ramitsuri.expensereports.network.api.TransactionChangesResponse
@@ -137,22 +136,10 @@ class DashboardViewModelTest : BaseTest() {
 
     private class FakeApi : Api {
         var shouldThrow = false
-        var getTransactionsCalls = 0
         var getAccountsCalls = 0
         var getTransactionChangesCalls = 0
         var getTransactionChangesDeferred: CompletableDeferred<Unit>? = null
         var getRunInfoResult: Result<RunInfo> = Result.failure(UnknownErrorException())
-
-        override suspend fun getTransactions(
-            baseUrl: String,
-            since: MonthYear,
-        ): Result<List<Transaction>> {
-            getTransactionsCalls++
-            if (shouldThrow) {
-                throw RuntimeException("Network error")
-            }
-            return Result.success(emptyList())
-        }
 
         override suspend fun getAccounts(baseUrl: String): Result<List<Account>> {
             getAccountsCalls++

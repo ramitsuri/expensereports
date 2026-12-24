@@ -441,7 +441,6 @@ class MainRepositoryTest : BaseTest() {
         }
 
     private class FakeApi : Api {
-        var getTransactionsResult: Result<List<Transaction>> = Result.success(emptyList())
         var getAccountsResult: Result<List<Account>> = Result.success(emptyList())
         var getTransactionChangesResult: Result<TransactionChangesResponse> = Result.success(
             TransactionChangesResponse(
@@ -457,7 +456,6 @@ class MainRepositoryTest : BaseTest() {
         var getRunInfoResult: Result<RunInfo> = Result.failure(UnknownErrorException())
         var getClientConfigResult: Result<ClientConfig> = Result.success(ClientConfig())
 
-        var getTransactionsCalls = 0
         var getAccountsCalls = 0
         var getTransactionChangesCalls = 0
         var getCurrentBalancesCalls = 0
@@ -469,15 +467,6 @@ class MainRepositoryTest : BaseTest() {
         var lastEpoch: String? = null
 
         var getTransactionsDeferred: CompletableDeferred<Unit>? = null
-
-        override suspend fun getTransactions(
-            baseUrl: String,
-            since: MonthYear,
-        ): Result<List<Transaction>> {
-            getTransactionsCalls++
-            getTransactionsDeferred?.await()
-            return getTransactionsResult
-        }
 
         override suspend fun getAccounts(baseUrl: String): Result<List<Account>> {
             getAccountsCalls++

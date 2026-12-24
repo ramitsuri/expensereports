@@ -216,7 +216,6 @@ class TransactionsViewModelTest : BaseTest() {
         }
 
     private class FakeApi : Api {
-        override suspend fun getTransactions(baseUrl: String, since: MonthYear): Result<List<Transaction>> = Result.success(emptyList())
         override suspend fun getAccounts(baseUrl: String): Result<List<Account>> = Result.success(emptyList())
         override suspend fun getTransactionChanges(baseUrl: String, sinceSeq: Long?, epoch: String?): Result<TransactionChangesResponse> =
             Result.success(TransactionChangesResponse(epoch = "1", latestSeq = 1L, fullSyncRequired = false, upserted = emptyList(), deletedGuids = emptyList()))
