@@ -33,6 +33,7 @@ import org.junit.After
 import org.junit.Before
 import org.junit.Test
 import org.koin.core.component.inject
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.assertEquals
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -65,6 +66,8 @@ class DashboardViewModelTest : BaseTest() {
             )
         runBlocking {
             settings.setLastFetchTime(clock.now())
+            settings.setTxSyncEpoch("epoch-1")
+            settings.setLastTxSeq(1L)
         }
         mainRepository =
             MainRepository(
@@ -97,14 +100,16 @@ class DashboardViewModelTest : BaseTest() {
     fun `isLoading resets to false if refresh throws exception`() =
         runTest(testDispatcher) {
             backgroundScope.launch { viewModel.viewState.collect {} }
-            testDispatcher.scheduler.advanceUntilIdle()
+            val started = CompletableDeferred<Unit>()
             val deferred = CompletableDeferred<Unit>()
-            fakeApi.getTransactionChangesDeferred = deferred
+            fakeApi.forcedTransactionChangesStarted = started
+            fakeApi.forcedTransactionChangesDeferred = deferred
             fakeApi.shouldThrow = true
 
             viewModel.onRefresh()
             runCurrent()
             viewModel.viewState.first { it.isLoading }
+            started.await()
 
             deferred.complete(Unit)
             runCurrent()
@@ -116,33 +121,35 @@ class DashboardViewModelTest : BaseTest() {
     fun `calling onRefresh twice back-to-back only invokes refresh forced once`() =
         runTest(testDispatcher) {
             backgroundScope.launch { viewModel.viewState.collect {} }
-            testDispatcher.scheduler.advanceUntilIdle()
-
-            val initialCalls = fakeApi.getTransactionChangesCalls
+            val started = CompletableDeferred<Unit>()
             val deferred = CompletableDeferred<Unit>()
-            fakeApi.getTransactionChangesDeferred = deferred
+            fakeApi.forcedTransactionChangesStarted = started
+            fakeApi.forcedTransactionChangesDeferred = deferred
 
             viewModel.onRefresh()
             viewModel.onRefresh()
             runCurrent()
             viewModel.viewState.first { it.isLoading }
+            started.await()
 
             deferred.complete(Unit)
             runCurrent()
 
             viewModel.viewState.first { !it.isLoading }
-            assertEquals(initialCalls + 2, fakeApi.getTransactionChangesCalls)
+            assertEquals(1, fakeApi.forcedTransactionChangesCalls.get())
         }
 
     private class FakeApi : Api {
+        @Volatile
         var shouldThrow = false
-        var getAccountsCalls = 0
-        var getTransactionChangesCalls = 0
-        var getTransactionChangesDeferred: CompletableDeferred<Unit>? = null
+        val getAccountsCalls = AtomicInteger(0)
+        val forcedTransactionChangesCalls = AtomicInteger(0)
+        var forcedTransactionChangesStarted: CompletableDeferred<Unit>? = null
+        var forcedTransactionChangesDeferred: CompletableDeferred<Unit>? = null
         var getRunInfoResult: Result<RunInfo> = Result.failure(UnknownErrorException())
 
         override suspend fun getAccounts(baseUrl: String): Result<List<Account>> {
-            getAccountsCalls++
+            getAccountsCalls.incrementAndGet()
             return Result.success(emptyList())
         }
 
@@ -151,10 +158,14 @@ class DashboardViewModelTest : BaseTest() {
             sinceSeq: Long?,
             epoch: String?,
         ): Result<TransactionChangesResponse> {
-            getTransactionChangesCalls++
-            getTransactionChangesDeferred?.await()
-            if (shouldThrow) {
-                throw RuntimeException("Network error")
+            val isForced = sinceSeq == null && epoch == null
+            if (isForced) {
+                forcedTransactionChangesCalls.incrementAndGet()
+                forcedTransactionChangesStarted?.complete(Unit)
+                forcedTransactionChangesDeferred?.await()
+                if (shouldThrow) {
+                    throw RuntimeException("Network error")
+                }
             }
             return Result.success(
                 TransactionChangesResponse(
