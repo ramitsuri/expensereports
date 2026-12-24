@@ -81,17 +81,19 @@ fun RegisterScreen(
             TopAppBar(
                 title = {
                     Row(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .clickable { showAccountPicker = true }
-                            .padding(vertical = 4.dp, horizontal = 8.dp),
+                        modifier =
+                            Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable { showAccountPicker = true }
+                                .padding(vertical = 4.dp, horizontal = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Column {
                             Text(
-                                text = account?.displayName?.ifEmpty { account.fullPath }
-                                    ?: account?.fullPath
-                                    ?: "Select Account",
+                                text =
+                                    account?.displayName?.ifEmpty { account.fullPath }
+                                        ?: account?.fullPath
+                                        ?: "Select Account",
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
                                 maxLines = 1,
@@ -139,15 +141,17 @@ fun RegisterScreen(
                 },
             )
         },
-        modifier = modifier
-            .fillMaxSize()
-            .statusBarsPadding()
-            .displayCutoutPadding(),
+        modifier =
+            modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .displayCutoutPadding(),
     ) { innerPadding ->
         Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding),
+            modifier =
+                Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding),
         ) {
             // Summary Bar
             SummaryBar(
@@ -245,9 +249,10 @@ private fun SummaryBar(
         modifier = Modifier.fillMaxWidth(),
     ) {
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -274,11 +279,12 @@ private fun SummaryBar(
                         color = MaterialTheme.colorScheme.primary,
                     )
                 }
-                val countText = if (matchingCount != totalTransactionCount) {
-                    "$matchingCount of $totalTransactionCount txs"
-                } else {
-                    "$totalTransactionCount txs"
-                }
+                val countText =
+                    if (matchingCount != totalTransactionCount) {
+                        "$matchingCount of $totalTransactionCount txs"
+                    } else {
+                        "$totalTransactionCount txs"
+                    }
                 Text(
                     text = countText,
                     style = MaterialTheme.typography.bodySmall,
@@ -304,18 +310,21 @@ private fun RegisterRowItem(
     val runningStr = runningBigDecimal.format(stripZeros = false)
 
     Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp)
-            .clickable(onClick = onClick),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-        ),
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp)
+                .clickable(onClick = onClick),
+        colors =
+            CardDefaults.cardColors(
+                containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+            ),
     ) {
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(12.dp),
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .padding(12.dp),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -360,20 +369,22 @@ private fun RegisterRowItem(
                         val isMultiSplit = row.transaction.splits.size > 2
                         Surface(
                             shape = RoundedCornerShape(4.dp),
-                            color = if (isMultiSplit) {
-                                MaterialTheme.colorScheme.secondaryContainer
-                            } else {
-                                MaterialTheme.colorScheme.surfaceContainerHigh
-                            },
+                            color =
+                                if (isMultiSplit) {
+                                    MaterialTheme.colorScheme.secondaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.surfaceContainerHigh
+                                },
                         ) {
                             Text(
                                 text = row.transferAccountDisplay,
                                 style = MaterialTheme.typography.labelSmall,
-                                color = if (isMultiSplit) {
-                                    MaterialTheme.colorScheme.onSecondaryContainer
-                                } else {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
-                                },
+                                color =
+                                    if (isMultiSplit) {
+                                        MaterialTheme.colorScheme.onSecondaryContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
@@ -402,27 +413,29 @@ private fun AccountPickerDialog(
     onDismiss: () -> Unit,
 ) {
     var searchQuery by remember { mutableStateOf("") }
-    val filteredAccounts = remember(selectableAccounts, searchQuery) {
-        if (searchQuery.isBlank()) {
-            selectableAccounts
-        } else {
-            val q = searchQuery.trim()
-            selectableAccounts.filter {
-                it.fullPath.contains(q, ignoreCase = true) ||
-                    it.name.contains(q, ignoreCase = true) ||
-                    it.displayName.contains(q, ignoreCase = true)
+    val filteredAccounts =
+        remember(selectableAccounts, searchQuery) {
+            if (searchQuery.isBlank()) {
+                selectableAccounts
+            } else {
+                val q = searchQuery.trim()
+                selectableAccounts.filter {
+                    it.fullPath.contains(q, ignoreCase = true) ||
+                        it.name.contains(q, ignoreCase = true) ||
+                        it.displayName.contains(q, ignoreCase = true)
+                }
             }
         }
-    }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
     ) {
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(bottom = 16.dp),
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 16.dp),
         ) {
             Text(
                 text = "Select Account",
@@ -451,9 +464,10 @@ private fun AccountPickerDialog(
             Spacer(modifier = Modifier.height(8.dp))
 
             LazyColumn(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(360.dp),
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .height(360.dp),
             ) {
                 items(
                     items = filteredAccounts,
@@ -461,17 +475,18 @@ private fun AccountPickerDialog(
                 ) { account ->
                     val isSelected = account.guid == selectedAccountGuid
                     Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { onAccountSelected(account.guid) }
-                            .background(
-                                if (isSelected) {
-                                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f)
-                                } else {
-                                    MaterialTheme.colorScheme.surface
-                                },
-                            )
-                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        modifier =
+                            Modifier
+                                .fillMaxWidth()
+                                .clickable { onAccountSelected(account.guid) }
+                                .background(
+                                    if (isSelected) {
+                                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f)
+                                    } else {
+                                        MaterialTheme.colorScheme.surface
+                                    },
+                                )
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
@@ -513,9 +528,10 @@ private fun SplitDetailSheet(
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
     ) {
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 16.dp, end = 16.dp, bottom = 24.dp),
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .padding(start = 16.dp, end = 16.dp, bottom = 24.dp),
         ) {
             Text(
                 text = transaction.description,
@@ -573,17 +589,19 @@ private fun SplitItem(
 ) {
     Surface(
         shape = RoundedCornerShape(8.dp),
-        color = if (isCurrentAccount) {
-            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f)
-        } else {
-            MaterialTheme.colorScheme.surfaceContainerHigh
-        },
+        color =
+            if (isCurrentAccount) {
+                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f)
+            } else {
+                MaterialTheme.colorScheme.surfaceContainerHigh
+            },
         modifier = Modifier.fillMaxWidth(),
     ) {
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(12.dp),
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .padding(12.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {

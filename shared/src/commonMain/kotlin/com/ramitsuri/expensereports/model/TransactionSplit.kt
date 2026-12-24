@@ -33,16 +33,27 @@ data class TransactionSplit(
 ) {
     constructor(accountName: String, amount: BigDecimal) : this(
         accountName = accountName,
-        valueNum = try { amount.movePointRight(2).toLong() } catch (e: Exception) { 0L },
+        valueNum =
+            try {
+                amount.movePointRight(2).toLong()
+            } catch (e: Exception) {
+                0L
+            },
         valueDenom = 100L,
-        quantityNum = try { amount.movePointRight(2).toLong() } catch (e: Exception) { 0L },
+        quantityNum =
+            try {
+                amount.movePointRight(2).toLong()
+            } catch (e: Exception) {
+                0L
+            },
         quantityDenom = 100L,
     )
 
     val amount: BigDecimal
-        get() = if (valueDenom != 0L) {
-            BigDecimal(valueNum).setScale(2) / BigDecimal(valueDenom)
-        } else {
-            BigDecimal.ZERO
-        }
+        get() =
+            if (valueDenom != 0L) {
+                BigDecimal(valueNum).setScale(2) / BigDecimal(valueDenom)
+            } else {
+                BigDecimal.ZERO
+            }
 }

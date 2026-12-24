@@ -43,11 +43,12 @@ internal data class ApiTransaction(
     @SerialName("splits") val splits: List<ApiTransactionSplit> = emptyList(),
 ) {
     fun toDomain(): Transaction {
-        val parsedDate = try {
-            LocalDate.parse(postDate.take(10))
-        } catch (e: Exception) {
-            LocalDate(1970, 1, 1)
-        }
+        val parsedDate =
+            try {
+                LocalDate.parse(postDate.take(10))
+            } catch (e: Exception) {
+                LocalDate(1970, 1, 1)
+            }
         val sortKeyStr = (postDate + enterDate + guid).filter { it.isLetterOrDigit() }
         return Transaction(
             id = guid,

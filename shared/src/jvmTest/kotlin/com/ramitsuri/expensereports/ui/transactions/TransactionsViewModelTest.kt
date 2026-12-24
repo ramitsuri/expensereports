@@ -49,28 +49,70 @@ class TransactionsViewModelTest : BaseTest() {
     private lateinit var fakeApi: FakeApi
     private lateinit var mainRepository: MainRepository
 
-    private val tx2020 = Transaction(
-        id = "tx-2020",
-        date = LocalDate(2020, 5, 15),
-        num = "NUM-101",
-        description = "Old Grocery Store",
-        splits = listOf(
-            TransactionSplit(guid = "s1", accountGuid = "acc-exp", accountName = "Groceries", accountFullPath = "Expenses:Groceries", valueNum = 5000L, valueDenom = 100L, memo = "organic apples"),
-            TransactionSplit(guid = "s2", accountGuid = "acc-bank", accountName = "Checking", accountFullPath = "Assets:Checking", valueNum = -5000L, valueDenom = 100L),
-            TransactionSplit(guid = "s3", accountGuid = "acc-memo", accountName = "Notes", accountFullPath = "Expenses:Notes", valueNum = 0L, valueDenom = 100L, memo = "zero-amount note 2020"),
-        ),
-    )
+    private val tx2020 =
+        Transaction(
+            id = "tx-2020",
+            date = LocalDate(2020, 5, 15),
+            num = "NUM-101",
+            description = "Old Grocery Store",
+            splits =
+                listOf(
+                    TransactionSplit(
+                        guid = "s1",
+                        accountGuid = "acc-exp",
+                        accountName = "Groceries",
+                        accountFullPath = "Expenses:Groceries",
+                        valueNum = 5000L,
+                        valueDenom = 100L,
+                        memo = "organic apples",
+                    ),
+                    TransactionSplit(
+                        guid = "s2",
+                        accountGuid = "acc-bank",
+                        accountName = "Checking",
+                        accountFullPath = "Assets:Checking",
+                        valueNum = -5000L,
+                        valueDenom = 100L,
+                    ),
+                    TransactionSplit(
+                        guid = "s3",
+                        accountGuid = "acc-memo",
+                        accountName = "Notes",
+                        accountFullPath = "Expenses:Notes",
+                        valueNum = 0L,
+                        valueDenom = 100L,
+                        memo = "zero-amount note 2020",
+                    ),
+                ),
+        )
 
-    private val tx2025 = Transaction(
-        id = "tx-2025",
-        date = LocalDate(2025, 1, 10),
-        num = "NUM-202",
-        description = "Tech Store",
-        splits = listOf(
-            TransactionSplit(guid = "s4", accountGuid = "acc-gadgets", accountName = "Electronics", accountFullPath = "Expenses:Electronics", valueNum = 20000L, valueDenom = 100L, memo = "USB cable"),
-            TransactionSplit(guid = "s5", accountGuid = "acc-card", accountName = "Credit Card", accountFullPath = "Liabilities:CreditCard", valueNum = -20000L, valueDenom = 100L),
-        ),
-    )
+    private val tx2025 =
+        Transaction(
+            id = "tx-2025",
+            date = LocalDate(2025, 1, 10),
+            num = "NUM-202",
+            description = "Tech Store",
+            splits =
+                listOf(
+                    TransactionSplit(
+                        guid = "s4",
+                        accountGuid = "acc-gadgets",
+                        accountName = "Electronics",
+                        accountFullPath = "Expenses:Electronics",
+                        valueNum = 20000L,
+                        valueDenom = 100L,
+                        memo = "USB cable",
+                    ),
+                    TransactionSplit(
+                        guid = "s5",
+                        accountGuid = "acc-card",
+                        accountName = "Credit Card",
+                        accountFullPath = "Liabilities:CreditCard",
+                        valueNum = -20000L,
+                        valueDenom = 100L,
+                    ),
+                ),
+        )
 
     @Before
     fun setUp() {
@@ -217,11 +259,43 @@ class TransactionsViewModelTest : BaseTest() {
 
     private class FakeApi : Api {
         override suspend fun getAccounts(baseUrl: String): Result<List<Account>> = Result.success(emptyList())
-        override suspend fun getTransactionChanges(baseUrl: String, sinceSeq: Long?, epoch: String?): Result<TransactionChangesResponse> =
-            Result.success(TransactionChangesResponse(epoch = "1", latestSeq = 1L, fullSyncRequired = false, upserted = emptyList(), deletedGuids = emptyList()))
-        override suspend fun getCurrentBalances(baseUrl: String, since: MonthYear): Result<List<CurrentBalance>> = Result.success(emptyList())
-        override suspend fun getReports(baseUrl: String, since: MonthYear): Result<List<Report>> = Result.success(emptyList())
-        override suspend fun getRunInfo(baseUrl: String): Result<RunInfo> = Result.success(RunInfo(kotlin.time.Instant.DISTANT_PAST, kotlin.time.Instant.DISTANT_PAST))
+
+        override suspend fun getTransactionChanges(
+            baseUrl: String,
+            sinceSeq: Long?,
+            epoch: String?,
+        ): Result<TransactionChangesResponse> =
+            Result.success(
+                TransactionChangesResponse(
+                    epoch = "1",
+                    latestSeq = 1L,
+                    fullSyncRequired = false,
+                    upserted = emptyList(),
+                    deletedGuids = emptyList(),
+                ),
+            )
+
+        override suspend fun getCurrentBalances(
+            baseUrl: String,
+            since: MonthYear,
+        ): Result<List<CurrentBalance>> =
+            Result.success(
+                emptyList(),
+            )
+
+        override suspend fun getReports(
+            baseUrl: String,
+            since: MonthYear,
+        ): Result<List<Report>> =
+            Result.success(
+                emptyList(),
+            )
+
+        override suspend fun getRunInfo(baseUrl: String): Result<RunInfo> =
+            Result.success(
+                RunInfo(kotlin.time.Instant.DISTANT_PAST, kotlin.time.Instant.DISTANT_PAST),
+            )
+
         override suspend fun getClientConfig(baseUrl: String): Result<ClientConfig> = Result.success(ClientConfig())
     }
 }

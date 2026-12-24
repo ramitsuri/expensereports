@@ -9,10 +9,10 @@ import com.ramitsuri.expensereports.database.model.DbTransaction
 import com.ramitsuri.expensereports.database.model.DbTransactionSplit
 import com.ramitsuri.expensereports.database.model.TransactionWithSplits
 import com.ramitsuri.expensereports.database.model.toDbEntity
-import com.ramitsuri.expensereports.model.Transaction as DomainTransaction
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.datetime.LocalDate
+import com.ramitsuri.expensereports.model.Transaction as DomainTransaction
 
 @Dao
 internal interface TransactionsDao {
@@ -39,24 +39,26 @@ internal interface TransactionsDao {
     fun getAllWithSplits(): Flow<List<TransactionWithSplits>>
 
     @Transaction
-    @Query("SELECT DISTINCT t.* FROM db_transaction t INNER JOIN db_split s ON t.id = s.tx_id WHERE s.account_guid = :accountGuid ORDER BY t.sort_key ASC")
+    @Query(
+        "SELECT DISTINCT t.* FROM db_transaction t " +
+            "INNER JOIN db_split s ON t.id = s.tx_id " +
+            "WHERE s.account_guid = :accountGuid " +
+            "ORDER BY t.sort_key ASC",
+    )
     fun getForAccountWithSplits(accountGuid: String): Flow<List<TransactionWithSplits>>
 
     fun get(
         start: LocalDate,
         end: LocalDate,
-    ): Flow<List<DomainTransaction>> =
-        getWithSplits(start, end).map { list -> list.map { it.toDomain() } }
+    ): Flow<List<DomainTransaction>> = getWithSplits(start, end).map { list -> list.map { it.toDomain() } }
 
     fun get(
         description: String,
         start: LocalDate,
         end: LocalDate,
-    ): Flow<List<DomainTransaction>> =
-        getWithSplits(description, start, end).map { list -> list.map { it.toDomain() } }
+    ): Flow<List<DomainTransaction>> = getWithSplits(description, start, end).map { list -> list.map { it.toDomain() } }
 
-    fun getAll(): Flow<List<DomainTransaction>> =
-        getAllWithSplits().map { list -> list.map { it.toDomain() } }
+    fun getAll(): Flow<List<DomainTransaction>> = getAllWithSplits().map { list -> list.map { it.toDomain() } }
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertTransactions(transactions: List<DbTransaction>)

@@ -199,10 +199,34 @@ class MonthEndIncomeExpenseNotificationHelperTest : BaseTest() {
 
     private class DummyApi : Api {
         override suspend fun getAccounts(baseUrl: String): Result<List<Account>> = Result.success(emptyList())
-        override suspend fun getTransactionChanges(baseUrl: String, sinceSeq: Long?, epoch: String?): Result<TransactionChangesResponse> = Result.success(TransactionChangesResponse("epoch", 0L, true, emptyList()))
-        override suspend fun getCurrentBalances(baseUrl: String, since: MonthYear): Result<List<CurrentBalance>> = Result.success(emptyList())
-        override suspend fun getReports(baseUrl: String, since: MonthYear): Result<List<Report>> = Result.success(emptyList())
+
+        override suspend fun getTransactionChanges(
+            baseUrl: String,
+            sinceSeq: Long?,
+            epoch: String?,
+        ): Result<TransactionChangesResponse> =
+            Result.success(
+                TransactionChangesResponse("epoch", 0L, true, emptyList()),
+            )
+
+        override suspend fun getCurrentBalances(
+            baseUrl: String,
+            since: MonthYear,
+        ): Result<List<CurrentBalance>> =
+            Result.success(
+                emptyList(),
+            )
+
+        override suspend fun getReports(
+            baseUrl: String,
+            since: MonthYear,
+        ): Result<List<Report>> =
+            Result.success(
+                emptyList(),
+            )
+
         override suspend fun getRunInfo(baseUrl: String): Result<RunInfo> = Result.failure(UnknownErrorException())
+
         override suspend fun getClientConfig(baseUrl: String): Result<ClientConfig> = Result.success(ClientConfig())
     }
 }

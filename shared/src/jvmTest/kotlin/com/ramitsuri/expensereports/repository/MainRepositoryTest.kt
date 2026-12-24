@@ -22,12 +22,10 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
-import kotlinx.coroutines.withTimeout
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.TimeZone
@@ -40,7 +38,6 @@ import java.math.BigDecimal
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
-import kotlin.time.Duration.Companion.milliseconds
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class MainRepositoryTest : BaseTest() {
@@ -133,32 +130,48 @@ class MainRepositoryTest : BaseTest() {
     @Test
     fun `full sync populates database and updates epoch and lastTxSeq`() =
         runTest {
-            val account = Account(
-                guid = "acc-1",
-                name = "Groceries",
-                accountType = "EXPENSE",
-                fullPath = "Expenses:Groceries",
-            )
-            val tx = Transaction(
-                id = "tx-1",
-                date = LocalDate(2025, 1, 1),
-                description = "Store",
-                splits = listOf(
-                    TransactionSplit(guid = "s1", accountGuid = "acc-1", accountName = "Groceries", valueNum = 5000L, valueDenom = 100L),
-                    TransactionSplit(guid = "s2", accountGuid = "acc-bank", accountName = "Checking", valueNum = -5000L, valueDenom = 100L),
-                ),
-            )
+            val account =
+                Account(
+                    guid = "acc-1",
+                    name = "Groceries",
+                    accountType = "EXPENSE",
+                    fullPath = "Expenses:Groceries",
+                )
+            val tx =
+                Transaction(
+                    id = "tx-1",
+                    date = LocalDate(2025, 1, 1),
+                    description = "Store",
+                    splits =
+                        listOf(
+                            TransactionSplit(
+                                guid = "s1",
+                                accountGuid = "acc-1",
+                                accountName = "Groceries",
+                                valueNum = 5000L,
+                                valueDenom = 100L,
+                            ),
+                            TransactionSplit(
+                                guid = "s2",
+                                accountGuid = "acc-bank",
+                                accountName = "Checking",
+                                valueNum = -5000L,
+                                valueDenom = 100L,
+                            ),
+                        ),
+                )
 
             fakeApi.getAccountsResult = Result.success(listOf(account))
-            fakeApi.getTransactionChangesResult = Result.success(
-                TransactionChangesResponse(
-                    epoch = "epoch-100",
-                    latestSeq = 42L,
-                    fullSyncRequired = true,
-                    upserted = listOf(tx),
-                    deletedGuids = emptyList(),
-                ),
-            )
+            fakeApi.getTransactionChangesResult =
+                Result.success(
+                    TransactionChangesResponse(
+                        epoch = "epoch-100",
+                        latestSeq = 42L,
+                        fullSyncRequired = true,
+                        upserted = listOf(tx),
+                        deletedGuids = emptyList(),
+                    ),
+                )
 
             mainRepository.refresh(forced = false)
 
@@ -181,42 +194,47 @@ class MainRepositoryTest : BaseTest() {
             settings.setTxSyncEpoch("epoch-100")
             settings.setLastTxSeq(42L)
 
-            val initialTx1 = Transaction(
-                id = "tx-1",
-                date = LocalDate(2025, 1, 1),
-                description = "Item 1",
-                splits = listOf(TransactionSplit(guid = "s1", valueNum = 1000L)),
-            )
-            val initialTx2 = Transaction(
-                id = "tx-2",
-                date = LocalDate(2025, 1, 2),
-                description = "Item 2",
-                splits = listOf(TransactionSplit(guid = "s2", valueNum = 2000L)),
-            )
+            val initialTx1 =
+                Transaction(
+                    id = "tx-1",
+                    date = LocalDate(2025, 1, 1),
+                    description = "Item 1",
+                    splits = listOf(TransactionSplit(guid = "s1", valueNum = 1000L)),
+                )
+            val initialTx2 =
+                Transaction(
+                    id = "tx-2",
+                    date = LocalDate(2025, 1, 2),
+                    description = "Item 2",
+                    splits = listOf(TransactionSplit(guid = "s2", valueNum = 2000L)),
+                )
             transactionsDao.insert(listOf(initialTx1, initialTx2))
 
-            val updatedTx2 = Transaction(
-                id = "tx-2",
-                date = LocalDate(2025, 1, 2),
-                description = "Item 2 Updated",
-                splits = listOf(TransactionSplit(guid = "s2-new", valueNum = 2500L)),
-            )
-            val newTx3 = Transaction(
-                id = "tx-3",
-                date = LocalDate(2025, 1, 3),
-                description = "Item 3",
-                splits = listOf(TransactionSplit(guid = "s3", valueNum = 3000L)),
-            )
+            val updatedTx2 =
+                Transaction(
+                    id = "tx-2",
+                    date = LocalDate(2025, 1, 2),
+                    description = "Item 2 Updated",
+                    splits = listOf(TransactionSplit(guid = "s2-new", valueNum = 2500L)),
+                )
+            val newTx3 =
+                Transaction(
+                    id = "tx-3",
+                    date = LocalDate(2025, 1, 3),
+                    description = "Item 3",
+                    splits = listOf(TransactionSplit(guid = "s3", valueNum = 3000L)),
+                )
 
-            fakeApi.getTransactionChangesResult = Result.success(
-                TransactionChangesResponse(
-                    epoch = "epoch-100",
-                    latestSeq = 45L,
-                    fullSyncRequired = false,
-                    upserted = listOf(updatedTx2, newTx3),
-                    deletedGuids = listOf("tx-1"),
-                ),
-            )
+            fakeApi.getTransactionChangesResult =
+                Result.success(
+                    TransactionChangesResponse(
+                        epoch = "epoch-100",
+                        latestSeq = 45L,
+                        fullSyncRequired = false,
+                        upserted = listOf(updatedTx2, newTx3),
+                        deletedGuids = listOf("tx-1"),
+                    ),
+                )
 
             mainRepository.refresh(forced = false)
 
@@ -242,19 +260,22 @@ class MainRepositoryTest : BaseTest() {
             settings.setTxSyncEpoch("epoch-old")
             settings.setLastTxSeq(10L)
 
-            val oldTx = Transaction(id = "old-tx", date = LocalDate(2025, 1, 1), description = "Old", splits = emptyList())
+            val oldTx =
+                Transaction(id = "old-tx", date = LocalDate(2025, 1, 1), description = "Old", splits = emptyList())
             transactionsDao.insert(listOf(oldTx))
 
-            val newTx = Transaction(id = "new-tx", date = LocalDate(2025, 1, 2), description = "New", splits = emptyList())
-            fakeApi.getTransactionChangesResult = Result.success(
-                TransactionChangesResponse(
-                    epoch = "epoch-new",
-                    latestSeq = 1L,
-                    fullSyncRequired = true,
-                    upserted = listOf(newTx),
-                    deletedGuids = emptyList(),
-                ),
-            )
+            val newTx =
+                Transaction(id = "new-tx", date = LocalDate(2025, 1, 2), description = "New", splits = emptyList())
+            fakeApi.getTransactionChangesResult =
+                Result.success(
+                    TransactionChangesResponse(
+                        epoch = "epoch-new",
+                        latestSeq = 1L,
+                        fullSyncRequired = true,
+                        upserted = listOf(newTx),
+                        deletedGuids = emptyList(),
+                    ),
+                )
 
             mainRepository.refresh(forced = false)
 
@@ -272,7 +293,8 @@ class MainRepositoryTest : BaseTest() {
             settings.setTxSyncEpoch("epoch-1")
             settings.setLastTxSeq(10L)
 
-            val existingTx = Transaction(id = "tx-1", date = LocalDate(2025, 1, 1), description = "Tx", splits = emptyList())
+            val existingTx =
+                Transaction(id = "tx-1", date = LocalDate(2025, 1, 1), description = "Tx", splits = emptyList())
             transactionsDao.insert(listOf(existingTx))
 
             fakeApi.getTransactionChangesResult = Result.failure(UnknownErrorException())
@@ -301,16 +323,18 @@ class MainRepositoryTest : BaseTest() {
     @Test
     fun `fromSplits and toSplits exclude 0-amount memo splits`() =
         runTest {
-            val tx = Transaction(
-                id = "tx-splits",
-                date = LocalDate(2025, 1, 1),
-                description = "Multi-split",
-                splits = listOf(
-                    TransactionSplit(guid = "s1", accountName = "Bank", valueNum = -10000L),
-                    TransactionSplit(guid = "s2", accountName = "Food", valueNum = 10000L),
-                    TransactionSplit(guid = "s3", accountName = "Memo", valueNum = 0L),
-                ),
-            )
+            val tx =
+                Transaction(
+                    id = "tx-splits",
+                    date = LocalDate(2025, 1, 1),
+                    description = "Multi-split",
+                    splits =
+                        listOf(
+                            TransactionSplit(guid = "s1", accountName = "Bank", valueNum = -10000L),
+                            TransactionSplit(guid = "s2", accountName = "Food", valueNum = 10000L),
+                            TransactionSplit(guid = "s3", accountName = "Memo", valueNum = 0L),
+                        ),
+                )
 
             assertEquals(1, tx.fromSplits().size)
             assertEquals("Bank", tx.fromSplits()[0].accountName)
@@ -325,34 +349,59 @@ class MainRepositoryTest : BaseTest() {
     @Test
     fun `getAccountRegister computes running balances ascending before reversing for orderDescending`() =
         runTest {
-            val account = Account(
-                guid = "acc-bank",
-                name = "Checking",
-                accountType = "BANK",
-                fullPath = "Assets:Checking",
-            )
+            val account =
+                Account(
+                    guid = "acc-bank",
+                    name = "Checking",
+                    accountType = "BANK",
+                    fullPath = "Assets:Checking",
+                )
             accountsDao.insert(listOf(account))
 
-            val tx1 = Transaction(
-                id = "tx-1",
-                date = LocalDate(2025, 1, 1),
-                description = "Deposit",
-                sortKey = "20250101-tx1",
-                splits = listOf(
-                    TransactionSplit(guid = "s1", accountGuid = "acc-bank", accountName = "Checking", valueNum = 10000L),
-                    TransactionSplit(guid = "s2", accountGuid = "acc-income", accountName = "Salary", valueNum = -10000L),
-                ),
-            )
-            val tx2 = Transaction(
-                id = "tx-2",
-                date = LocalDate(2025, 1, 2),
-                description = "Groceries",
-                sortKey = "20250102-tx2",
-                splits = listOf(
-                    TransactionSplit(guid = "s3", accountGuid = "acc-bank", accountName = "Checking", valueNum = -3000L),
-                    TransactionSplit(guid = "s4", accountGuid = "acc-exp", accountName = "Groceries", valueNum = 3000L),
-                ),
-            )
+            val tx1 =
+                Transaction(
+                    id = "tx-1",
+                    date = LocalDate(2025, 1, 1),
+                    description = "Deposit",
+                    sortKey = "20250101-tx1",
+                    splits =
+                        listOf(
+                            TransactionSplit(
+                                guid = "s1",
+                                accountGuid = "acc-bank",
+                                accountName = "Checking",
+                                valueNum = 10000L,
+                            ),
+                            TransactionSplit(
+                                guid = "s2",
+                                accountGuid = "acc-income",
+                                accountName = "Salary",
+                                valueNum = -10000L,
+                            ),
+                        ),
+                )
+            val tx2 =
+                Transaction(
+                    id = "tx-2",
+                    date = LocalDate(2025, 1, 2),
+                    description = "Groceries",
+                    sortKey = "20250102-tx2",
+                    splits =
+                        listOf(
+                            TransactionSplit(
+                                guid = "s3",
+                                accountGuid = "acc-bank",
+                                accountName = "Checking",
+                                valueNum = -3000L,
+                            ),
+                            TransactionSplit(
+                                guid = "s4",
+                                accountGuid = "acc-exp",
+                                accountName = "Groceries",
+                                valueNum = 3000L,
+                            ),
+                        ),
+                )
             transactionsDao.insert(listOf(tx1, tx2))
 
             val regDesc = mainRepository.getAccountRegister("acc-bank", orderDescending = true).first()
@@ -381,45 +430,83 @@ class MainRepositoryTest : BaseTest() {
     @Test
     fun `getAccountRegister preserves true historical running balance when searchQuery is applied`() =
         runTest {
-            val account = Account(
-                guid = "acc-bank",
-                name = "Checking",
-                accountType = "BANK",
-                fullPath = "Assets:Checking",
-            )
+            val account =
+                Account(
+                    guid = "acc-bank",
+                    name = "Checking",
+                    accountType = "BANK",
+                    fullPath = "Assets:Checking",
+                )
             accountsDao.insert(listOf(account))
 
-            val tx1 = Transaction(
-                id = "tx-1",
-                date = LocalDate(2025, 1, 1),
-                description = "Deposit Salary",
-                sortKey = "20250101-tx1",
-                splits = listOf(
-                    TransactionSplit(guid = "s1", accountGuid = "acc-bank", accountName = "Checking", valueNum = 10000L),
-                    TransactionSplit(guid = "s2", accountGuid = "acc-inc", accountName = "Salary", valueNum = -10000L),
-                ),
-            )
-            val tx2 = Transaction(
-                id = "tx-2",
-                date = LocalDate(2025, 1, 2),
-                description = "Whole Foods",
-                sortKey = "20250102-tx2",
-                num = "101",
-                splits = listOf(
-                    TransactionSplit(guid = "s3", accountGuid = "acc-bank", accountName = "Checking", valueNum = -2000L),
-                    TransactionSplit(guid = "s4", accountGuid = "acc-exp", accountName = "Groceries", valueNum = 2000L, memo = "Weekly groceries"),
-                ),
-            )
-            val tx3 = Transaction(
-                id = "tx-3",
-                date = LocalDate(2025, 1, 3),
-                description = "Electric Bill",
-                sortKey = "20250103-tx3",
-                splits = listOf(
-                    TransactionSplit(guid = "s5", accountGuid = "acc-bank", accountName = "Checking", valueNum = -1500L),
-                    TransactionSplit(guid = "s6", accountGuid = "acc-util", accountName = "Utilities", valueNum = 1500L),
-                ),
-            )
+            val tx1 =
+                Transaction(
+                    id = "tx-1",
+                    date = LocalDate(2025, 1, 1),
+                    description = "Deposit Salary",
+                    sortKey = "20250101-tx1",
+                    splits =
+                        listOf(
+                            TransactionSplit(
+                                guid = "s1",
+                                accountGuid = "acc-bank",
+                                accountName = "Checking",
+                                valueNum = 10000L,
+                            ),
+                            TransactionSplit(
+                                guid = "s2",
+                                accountGuid = "acc-inc",
+                                accountName = "Salary",
+                                valueNum = -10000L,
+                            ),
+                        ),
+                )
+            val tx2 =
+                Transaction(
+                    id = "tx-2",
+                    date = LocalDate(2025, 1, 2),
+                    description = "Whole Foods",
+                    sortKey = "20250102-tx2",
+                    num = "101",
+                    splits =
+                        listOf(
+                            TransactionSplit(
+                                guid = "s3",
+                                accountGuid = "acc-bank",
+                                accountName = "Checking",
+                                valueNum = -2000L,
+                            ),
+                            TransactionSplit(
+                                guid = "s4",
+                                accountGuid = "acc-exp",
+                                accountName = "Groceries",
+                                valueNum = 2000L,
+                                memo = "Weekly groceries",
+                            ),
+                        ),
+                )
+            val tx3 =
+                Transaction(
+                    id = "tx-3",
+                    date = LocalDate(2025, 1, 3),
+                    description = "Electric Bill",
+                    sortKey = "20250103-tx3",
+                    splits =
+                        listOf(
+                            TransactionSplit(
+                                guid = "s5",
+                                accountGuid = "acc-bank",
+                                accountName = "Checking",
+                                valueNum = -1500L,
+                            ),
+                            TransactionSplit(
+                                guid = "s6",
+                                accountGuid = "acc-util",
+                                accountName = "Utilities",
+                                valueNum = 1500L,
+                            ),
+                        ),
+                )
             transactionsDao.insert(listOf(tx1, tx2, tx3))
 
             val regFilteredByMemo = mainRepository.getAccountRegister("acc-bank", searchQuery = "weekly").first()
@@ -442,15 +529,16 @@ class MainRepositoryTest : BaseTest() {
 
     private class FakeApi : Api {
         var getAccountsResult: Result<List<Account>> = Result.success(emptyList())
-        var getTransactionChangesResult: Result<TransactionChangesResponse> = Result.success(
-            TransactionChangesResponse(
-                epoch = "epoch-1",
-                latestSeq = 10L,
-                fullSyncRequired = true,
-                upserted = emptyList(),
-                deletedGuids = emptyList(),
-            ),
-        )
+        var getTransactionChangesResult: Result<TransactionChangesResponse> =
+            Result.success(
+                TransactionChangesResponse(
+                    epoch = "epoch-1",
+                    latestSeq = 10L,
+                    fullSyncRequired = true,
+                    upserted = emptyList(),
+                    deletedGuids = emptyList(),
+                ),
+            )
         var getCurrentBalancesResult: Result<List<CurrentBalance>> = Result.success(emptyList())
         var getReportsResult: Result<List<Report>> = Result.success(emptyList())
         var getRunInfoResult: Result<RunInfo> = Result.failure(UnknownErrorException())

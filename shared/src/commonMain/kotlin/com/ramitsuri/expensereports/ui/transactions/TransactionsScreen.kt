@@ -163,11 +163,12 @@ fun TransactionsScreen(
                     onToAccountTextUpdated = onToAccountTextUpdated,
                 )
                 Text(
-                    text = stringResource(
-                        Res.string.transactions_match_summary,
-                        viewState.matchCount,
-                        viewState.totalAmount.format(),
-                    ),
+                    text =
+                        stringResource(
+                            Res.string.transactions_match_summary,
+                            viewState.matchCount,
+                            viewState.totalAmount.format(),
+                        ),
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
@@ -286,9 +287,10 @@ private fun TransactionItem(
             AnimatedVisibility(isExpanded) {
                 val fromSplits = remember(transaction) { transaction.fromSplits() }
                 val toSplits = remember(transaction) { transaction.toSplits() }
-                val zeroAmountSplits = remember(transaction) {
-                    transaction.splits.filter { it.valueNum == 0L && it.memo.isNotBlank() }
-                }
+                val zeroAmountSplits =
+                    remember(transaction) {
+                        transaction.splits.filter { it.valueNum == 0L && it.memo.isNotBlank() }
+                    }
                 Column(modifier = Modifier.padding(vertical = 16.dp)) {
                     Row(
                         modifier =
@@ -456,13 +458,14 @@ private fun RowScope.CollapsedFilterContent(
             Text(stringResource(Res.string.transactions_filter_amount_from_to, min, max))
         }
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
-            val dateText = when {
-                selectedStartDate == null && selectedEndDate == null -> stringResource(Res.string.all_time)
-                selectedStartDate != null && selectedEndDate != null ->
-                    "${friendlyLocalDate(selectedStartDate)} - ${friendlyLocalDate(selectedEndDate)}"
-                selectedStartDate != null -> "From ${friendlyLocalDate(selectedStartDate)}"
-                else -> "Until ${friendlyLocalDate(selectedEndDate!!)}"
-            }
+            val dateText =
+                when {
+                    selectedStartDate == null && selectedEndDate == null -> stringResource(Res.string.all_time)
+                    selectedStartDate != null && selectedEndDate != null ->
+                        "${friendlyLocalDate(selectedStartDate)} - ${friendlyLocalDate(selectedEndDate)}"
+                    selectedStartDate != null -> "From ${friendlyLocalDate(selectedStartDate)}"
+                    else -> "Until ${friendlyLocalDate(selectedEndDate!!)}"
+                }
             Text(dateText)
         }
     }

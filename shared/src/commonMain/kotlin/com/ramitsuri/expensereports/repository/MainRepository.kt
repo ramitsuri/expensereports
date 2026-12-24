@@ -49,38 +49,40 @@ class MainRepository internal constructor(
             val lastFetch = settings.getLastFetchTime()
             val fetchFromStart = (now.minus(settings.getLastFullFetchTime()) >= 21.days) || forced
 
-            val shouldRefreshGated = if (!forced) {
-                val runInfo = getRunInfo()
-                if (runInfo == null) {
-                    if (now.minus(lastFetch) < 6.hours) {
-                        logI(TAG) { "Skipping gated refresh, less than 6 hours since last fetch" }
-                        false
+            val shouldRefreshGated =
+                if (!forced) {
+                    val runInfo = getRunInfo()
+                    if (runInfo == null) {
+                        if (now.minus(lastFetch) < 6.hours) {
+                            logI(TAG) { "Skipping gated refresh, less than 6 hours since last fetch" }
+                            false
+                        } else {
+                            true
+                        }
                     } else {
-                        true
+                        if (lastFetch > runInfo.lastRunTime) {
+                            logI(TAG) { "Skipping gated refresh, last fetch time is after last run time" }
+                            false
+                        } else {
+                            true
+                        }
                     }
                 } else {
-                    if (lastFetch > runInfo.lastRunTime) {
-                        logI(TAG) { "Skipping gated refresh, last fetch time is after last run time" }
-                        false
-                    } else {
-                        true
-                    }
+                    true
                 }
-            } else {
-                true
-            }
 
-            val gatedResults = if (shouldRefreshGated) {
-                logI(TAG) { "Refreshing gated data, fetchFromStart: $fetchFromStart" }
-                listOf(
-                    refreshCurrentBalances(fetchFromStart),
-                    refreshReports(fetchFromStart),
-                    refreshRunInfo(),
-                    refreshClientConfig(),
-                )
-            } else {
-                emptyList()
-            }
+            val gatedResults =
+                if (shouldRefreshGated) {
+                    logI(TAG) { "Refreshing gated data, fetchFromStart: $fetchFromStart" }
+                    listOf(
+                        refreshCurrentBalances(fetchFromStart),
+                        refreshReports(fetchFromStart),
+                        refreshRunInfo(),
+                        refreshClientConfig(),
+                    )
+                } else {
+                    emptyList()
+                }
 
             if (shouldRefreshGated && gatedResults.all { successful -> successful }) {
                 val completedAt = clock.now()
@@ -100,40 +102,50 @@ class MainRepository internal constructor(
         minAmount: BigDecimal? = null,
         maxAmount: BigDecimal? = null,
     ): Flow<List<Transaction>> {
-        val baseFlow = if (start != null && end != null) {
-            transactionsDao.get(start = start, end = end)
-        } else {
-            transactionsDao.getAll()
-        }
+        val baseFlow =
+            if (start != null && end != null) {
+                transactionsDao.get(start = start, end = end)
+            } else {
+                transactionsDao.getAll()
+            }
         return baseFlow.map { transactions ->
             transactions.filter { transaction ->
                 val startMatch = start == null || transaction.date >= start
                 val endMatch = end == null || transaction.date <= end
 
                 val descQuery = description?.trim()
-                val descriptionMatch = descQuery.isNullOrEmpty() ||
-                    transaction.description.contains(descQuery, ignoreCase = true) ||
-                    transaction.num.contains(descQuery, ignoreCase = true) ||
-                    transaction.splits.any { it.memo.contains(descQuery, ignoreCase = true) }
+                val descriptionMatch =
+                    descQuery.isNullOrEmpty() ||
+                        transaction.description.contains(descQuery, ignoreCase = true) ||
+                        transaction.num.contains(descQuery, ignoreCase = true) ||
+                        transaction.splits.any { it.memo.contains(descQuery, ignoreCase = true) }
 
-                val fromAccountMatch = fromAccount.isNullOrEmpty() ||
-                    transaction.fromSplits().any {
-                        it.accountName.contains(fromAccount, ignoreCase = true) ||
-                            it.accountFullPath.contains(fromAccount, ignoreCase = true)
-                    }
+                val fromAccountMatch =
+                    fromAccount.isNullOrEmpty() ||
+                        transaction.fromSplits().any {
+                            it.accountName.contains(fromAccount, ignoreCase = true) ||
+                                it.accountFullPath.contains(fromAccount, ignoreCase = true)
+                        }
 
-                val toAccountMatch = toAccount.isNullOrEmpty() ||
-                    transaction.toSplits().any {
-                        it.accountName.contains(toAccount, ignoreCase = true) ||
-                            it.accountFullPath.contains(toAccount, ignoreCase = true)
-                    }
+                val toAccountMatch =
+                    toAccount.isNullOrEmpty() ||
+                        transaction.toSplits().any {
+                            it.accountName.contains(toAccount, ignoreCase = true) ||
+                                it.accountFullPath.contains(toAccount, ignoreCase = true)
+                        }
 
                 val totalAmount = transaction.total
 
                 val minAmountMatch = minAmount == null || totalAmount >= minAmount
                 val maxAmountMatch = maxAmount == null || totalAmount <= maxAmount
 
-                startMatch && endMatch && descriptionMatch && fromAccountMatch && toAccountMatch && minAmountMatch && maxAmountMatch
+                startMatch &&
+                    endMatch &&
+                    descriptionMatch &&
+                    fromAccountMatch &&
+                    toAccountMatch &&
+                    minAmountMatch &&
+                    maxAmountMatch
             }
         }
     }
@@ -165,49 +177,53 @@ class MainRepository internal constructor(
         ) { account, txWithSplitsList ->
             val sortedAsc = txWithSplitsList.map { it.toDomain() }
             var runningBalance = 0L
-            val rowsAsc = sortedAsc.map { tx ->
-                val netAmountCents = tx.splits
-                    .filter { it.accountGuid == accountGuid }
-                    .sumOf { it.valueNum }
-                runningBalance += netAmountCents
+            val rowsAsc =
+                sortedAsc.map { tx ->
+                    val netAmountCents =
+                        tx.splits
+                            .filter { it.accountGuid == accountGuid }
+                            .sumOf { it.valueNum }
+                    runningBalance += netAmountCents
 
-                val transferDisplay = when {
-                    tx.splits.size == 2 -> {
-                        tx.splits.firstOrNull { it.accountGuid != accountGuid }?.accountFullPath
-                            ?: tx.splits.firstOrNull()?.accountFullPath ?: ""
-                    }
-                    tx.splits.size > 2 -> {
-                        "${tx.splits.size} splits"
-                    }
-                    else -> {
-                        tx.splits.firstOrNull { it.accountGuid != accountGuid }?.accountFullPath
-                            ?: tx.splits.firstOrNull()?.accountFullPath ?: ""
-                    }
+                    val transferDisplay =
+                        when {
+                            tx.splits.size == 2 -> {
+                                tx.splits.firstOrNull { it.accountGuid != accountGuid }?.accountFullPath
+                                    ?: tx.splits.firstOrNull()?.accountFullPath ?: ""
+                            }
+                            tx.splits.size > 2 -> {
+                                "${tx.splits.size} splits"
+                            }
+                            else -> {
+                                tx.splits.firstOrNull { it.accountGuid != accountGuid }?.accountFullPath
+                                    ?: tx.splits.firstOrNull()?.accountFullPath ?: ""
+                            }
+                        }
+
+                    RegisterRow(
+                        transaction = tx,
+                        netAmountCents = netAmountCents,
+                        runningBalanceCents = runningBalance,
+                        transferAccountDisplay = transferDisplay,
+                    )
                 }
-
-                RegisterRow(
-                    transaction = tx,
-                    netAmountCents = netAmountCents,
-                    runningBalanceCents = runningBalance,
-                    transferAccountDisplay = transferDisplay,
-                )
-            }
 
             val totalBalanceCents = runningBalance
             val totalCount = rowsAsc.size
 
             val orderedRows = if (orderDescending) rowsAsc.reversed() else rowsAsc
 
-            val filteredRows = if (searchQuery.isNullOrBlank()) {
-                orderedRows
-            } else {
-                val query = searchQuery.trim()
-                orderedRows.filter { row ->
-                    row.transaction.description.contains(query, ignoreCase = true) ||
-                        row.transaction.num.contains(query, ignoreCase = true) ||
-                        row.transaction.splits.any { it.memo.contains(query, ignoreCase = true) }
+            val filteredRows =
+                if (searchQuery.isNullOrBlank()) {
+                    orderedRows
+                } else {
+                    val query = searchQuery.trim()
+                    orderedRows.filter { row ->
+                        row.transaction.description.contains(query, ignoreCase = true) ||
+                            row.transaction.num.contains(query, ignoreCase = true) ||
+                            row.transaction.splits.any { it.memo.contains(query, ignoreCase = true) }
+                    }
                 }
-            }
 
             AccountRegisterData(
                 account = account,

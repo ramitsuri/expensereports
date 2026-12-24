@@ -22,7 +22,6 @@ class RegisterViewModel(
     private val mainRepository: MainRepository,
     private val settings: Settings,
 ) : ViewModel() {
-
     private val selectableAccounts = MutableStateFlow<List<Account>>(emptyList())
     private val selectedAccountGuid = MutableStateFlow<String?>(null)
     private val searchText = MutableStateFlow("")

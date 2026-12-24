@@ -25,37 +25,26 @@ internal data class DbTransactionSplit(
     @PrimaryKey
     @ColumnInfo(name = "guid")
     val guid: String,
-
     @ColumnInfo(name = "tx_id")
     val txId: String,
-
     @ColumnInfo(name = "account_guid")
     val accountGuid: String,
-
     @ColumnInfo(name = "account_name")
     val accountName: String,
-
     @ColumnInfo(name = "account_full_path")
     val accountFullPath: String,
-
     @ColumnInfo(name = "memo")
     val memo: String,
-
     @ColumnInfo(name = "action")
     val action: String,
-
     @ColumnInfo(name = "reconcile_state")
     val reconcileState: String,
-
     @ColumnInfo(name = "value_num")
     val valueNum: Long,
-
     @ColumnInfo(name = "value_denom")
     val valueDenom: Long,
-
     @ColumnInfo(name = "quantity_num")
     val quantityNum: Long,
-
     @ColumnInfo(name = "quantity_denom")
     val quantityDenom: Long,
 )
