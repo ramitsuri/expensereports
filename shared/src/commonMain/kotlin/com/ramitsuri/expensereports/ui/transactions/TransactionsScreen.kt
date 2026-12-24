@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells.Fixed
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -47,10 +48,10 @@ import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.TopAppBarScrollBehavior
@@ -62,7 +63,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -82,7 +82,10 @@ import com.ramitsuri.expensereports.ui.theme.redColor
 import com.ramitsuri.expensereports.utils.format
 import com.ramitsuri.expensereports.utils.friendlyLocalDate
 import expensereports.shared.generated.resources.Res
+import expensereports.shared.generated.resources.all_time
+import expensereports.shared.generated.resources.clear_dates
 import expensereports.shared.generated.resources.transaction_description
+import expensereports.shared.generated.resources.transaction_search
 import expensereports.shared.generated.resources.transactions_filter_amount_from_to
 import expensereports.shared.generated.resources.transactions_filter_from
 import expensereports.shared.generated.resources.transactions_filter_from_account
@@ -90,8 +93,7 @@ import expensereports.shared.generated.resources.transactions_filter_max_amount
 import expensereports.shared.generated.resources.transactions_filter_min_amount
 import expensereports.shared.generated.resources.transactions_filter_to
 import expensereports.shared.generated.resources.transactions_filter_to_account
-import io.ktor.client.request.invoke
-import kotlinx.coroutines.launch
+import expensereports.shared.generated.resources.transactions_match_summary
 import kotlinx.datetime.LocalDate
 import org.jetbrains.compose.resources.stringResource
 import java.math.BigDecimal
@@ -105,8 +107,8 @@ fun TransactionsScreen(
     onBack: () -> Unit,
     onFilterApplied: (
         description: String,
-        startDate: LocalDate,
-        endDate: LocalDate,
+        startDate: LocalDate?,
+        endDate: LocalDate?,
         fromAccount: String?,
         toAccount: String?,
         minAmount: BigDecimal?,
@@ -114,6 +116,7 @@ fun TransactionsScreen(
     ) -> Unit,
     onFromAccountTextUpdated: (String) -> Unit,
     onToAccountTextUpdated: (String) -> Unit,
+    onAccountClick: (String) -> Unit,
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
     Scaffold(
@@ -159,6 +162,16 @@ fun TransactionsScreen(
                     onFromAccountTextUpdated = onFromAccountTextUpdated,
                     onToAccountTextUpdated = onToAccountTextUpdated,
                 )
+                Text(
+                    text = stringResource(
+                        Res.string.transactions_match_summary,
+                        viewState.matchCount,
+                        viewState.totalAmount.format(),
+                    ),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                )
                 LazyVerticalGrid(
                     modifier =
                         Modifier
@@ -173,33 +186,43 @@ fun TransactionsScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    viewState.txOrDateList.forEach { txOrDate ->
-                        when (txOrDate) {
+                    items(
+                        count = viewState.txOrDateList.size,
+                        key = { index ->
+                            when (val item = viewState.txOrDateList[index]) {
+                                is TransactionsViewState.TxOrDate.Date -> "date_${item.date}"
+                                is TransactionsViewState.TxOrDate.Tx -> "tx_${item.tx.id}"
+                            }
+                        },
+                        span = { index ->
+                            when (viewState.txOrDateList[index]) {
+                                is TransactionsViewState.TxOrDate.Date -> GridItemSpan(maxLineSpan)
+                                is TransactionsViewState.TxOrDate.Tx -> GridItemSpan(1)
+                            }
+                        },
+                    ) { index ->
+                        when (val item = viewState.txOrDateList[index]) {
                             is TransactionsViewState.TxOrDate.Date -> {
-                                stickyHeader {
-                                    Text(
-                                        text = friendlyLocalDate(txOrDate.date),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        modifier =
-                                            Modifier
-                                                .fillMaxWidth()
-                                                .background(MaterialTheme.colorScheme.background)
-                                                .padding(8.dp),
-                                    )
-                                }
+                                Text(
+                                    text = friendlyLocalDate(item.date),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    modifier =
+                                        Modifier
+                                            .fillMaxWidth()
+                                            .background(MaterialTheme.colorScheme.background)
+                                            .padding(8.dp),
+                                )
                             }
 
                             is TransactionsViewState.TxOrDate.Tx -> {
-                                item {
-                                    TransactionItem(
-                                        transaction = txOrDate.tx,
-                                        snackbarHostState = snackbarHostState,
-                                    )
-                                }
+                                TransactionItem(
+                                    transaction = item.tx,
+                                    onAccountClick = onAccountClick,
+                                )
                             }
                         }
                     }
-                    item {
+                    item(span = { GridItemSpan(maxLineSpan) }) {
                         Spacer(modifier = Modifier.height(16.dp))
                     }
                 }
@@ -211,7 +234,7 @@ fun TransactionsScreen(
 @Composable
 private fun TransactionItem(
     transaction: Transaction,
-    snackbarHostState: SnackbarHostState,
+    onAccountClick: (String) -> Unit,
 ) {
     var isExpanded by remember { mutableStateOf(false) }
     var rotateCount by remember(Unit) { mutableIntStateOf(0) }
@@ -263,6 +286,9 @@ private fun TransactionItem(
             AnimatedVisibility(isExpanded) {
                 val fromSplits = remember(transaction) { transaction.fromSplits() }
                 val toSplits = remember(transaction) { transaction.toSplits() }
+                val zeroAmountSplits = remember(transaction) {
+                    transaction.splits.filter { it.valueNum == 0L && it.memo.isNotBlank() }
+                }
                 Column(modifier = Modifier.padding(vertical = 16.dp)) {
                     Row(
                         modifier =
@@ -275,11 +301,22 @@ private fun TransactionItem(
                     ) {
                         Spacer(modifier = Modifier.width(8.dp))
                         fromSplits.forEach {
-                            Split(it, snackbarHostState)
+                            Split(it, onAccountClick)
                         }
                         Icon(Icons.AutoMirrored.Outlined.ArrowForward, contentDescription = "")
                         toSplits.forEach {
-                            Split(it, snackbarHostState)
+                            Split(it, onAccountClick)
+                        }
+                    }
+                    if (zeroAmountSplits.isNotEmpty()) {
+                        Column(modifier = Modifier.padding(top = 8.dp, start = 16.dp, end = 16.dp)) {
+                            zeroAmountSplits.forEach { zeroSplit ->
+                                Text(
+                                    text = "Memo: ${zeroSplit.memo}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
                         }
                     }
                     Spacer(modifier = Modifier.width(8.dp))
@@ -292,23 +329,16 @@ private fun TransactionItem(
 @Composable
 private fun Split(
     split: TransactionSplit,
-    snackbarHostState: SnackbarHostState,
+    onAccountClick: (String) -> Unit,
 ) {
-    val coroutineScope = rememberCoroutineScope()
-
     Column(
         modifier =
             Modifier
                 .width(160.dp)
                 .clip(RoundedCornerShape(16.dp))
                 .clickable {
-                    coroutineScope.launch {
-                        snackbarHostState.currentSnackbarData?.dismiss()
-                        snackbarHostState
-                            .showSnackbar(
-                                message = split.accountName,
-                                duration = SnackbarDuration.Short,
-                            )
+                    if (split.accountGuid.isNotEmpty()) {
+                        onAccountClick(split.accountGuid)
                     }
                 }
                 .fillMaxHeight()
@@ -331,8 +361,8 @@ private fun Split(
 @Composable
 private fun Filter(
     description: String,
-    selectedStartDate: LocalDate,
-    selectedEndDate: LocalDate,
+    selectedStartDate: LocalDate?,
+    selectedEndDate: LocalDate?,
     filterFromAccount: String?,
     filterToAccount: String?,
     filterMinAmount: BigDecimal?,
@@ -341,8 +371,8 @@ private fun Filter(
     toAccountSuggestions: List<String>,
     onFilterApplied: (
         description: String,
-        startDate: LocalDate,
-        endDate: LocalDate,
+        startDate: LocalDate?,
+        endDate: LocalDate?,
         fromAccount: String?,
         toAccount: String?,
         minAmount: BigDecimal?,
@@ -402,8 +432,8 @@ private fun Filter(
 @Composable
 private fun RowScope.CollapsedFilterContent(
     description: String,
-    selectedStartDate: LocalDate,
-    selectedEndDate: LocalDate,
+    selectedStartDate: LocalDate?,
+    selectedEndDate: LocalDate?,
     fromAccount: String?,
     toAccount: String?,
     minAmount: BigDecimal?,
@@ -426,9 +456,14 @@ private fun RowScope.CollapsedFilterContent(
             Text(stringResource(Res.string.transactions_filter_amount_from_to, min, max))
         }
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
-            Text(friendlyLocalDate(selectedStartDate))
-            Text(" - ")
-            Text(friendlyLocalDate(selectedEndDate))
+            val dateText = when {
+                selectedStartDate == null && selectedEndDate == null -> stringResource(Res.string.all_time)
+                selectedStartDate != null && selectedEndDate != null ->
+                    "${friendlyLocalDate(selectedStartDate)} - ${friendlyLocalDate(selectedEndDate)}"
+                selectedStartDate != null -> "From ${friendlyLocalDate(selectedStartDate)}"
+                else -> "Until ${friendlyLocalDate(selectedEndDate!!)}"
+            }
+            Text(dateText)
         }
     }
     IconButton(
@@ -442,8 +477,8 @@ private fun RowScope.CollapsedFilterContent(
 @Composable
 private fun RowScope.ExpandedFilterContent(
     description: String,
-    selectedStartDate: LocalDate,
-    selectedEndDate: LocalDate,
+    selectedStartDate: LocalDate?,
+    selectedEndDate: LocalDate?,
     fromAccount: String?,
     toAccount: String?,
     minAmount: BigDecimal?,
@@ -452,8 +487,8 @@ private fun RowScope.ExpandedFilterContent(
     toAccountSuggestions: List<String>,
     onFilterApplied: (
         description: String,
-        startDate: LocalDate,
-        endDate: LocalDate,
+        startDate: LocalDate?,
+        endDate: LocalDate?,
         fromAccount: String?,
         toAccount: String?,
         minAmount: BigDecimal?,
@@ -618,18 +653,29 @@ private fun RowScope.ExpandedFilterContent(
                     8.dp,
                     Alignment.CenterHorizontally,
                 ),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
             OutlinedButton(
                 onClick = { showStartDatePicker = true },
                 modifier = Modifier.weight(1f),
             ) {
-                Text(friendlyLocalDate(startDate))
+                Text(startDate?.let { friendlyLocalDate(it) } ?: stringResource(Res.string.all_time))
             }
             OutlinedButton(
                 onClick = { showEndDatePicker = true },
                 modifier = Modifier.weight(1f),
             ) {
-                Text(friendlyLocalDate(endDate))
+                Text(endDate?.let { friendlyLocalDate(it) } ?: stringResource(Res.string.all_time))
+            }
+            if (startDate != null || endDate != null) {
+                TextButton(
+                    onClick = {
+                        startDate = null
+                        endDate = null
+                    },
+                ) {
+                    Text(stringResource(Res.string.clear_dates))
+                }
             }
         }
         Row(
@@ -660,7 +706,7 @@ private fun RowScope.ExpandedFilterContent(
 
     if (showStartDatePicker) {
         Date(
-            selectedDate = startDate,
+            selectedDate = startDate ?: LocalDate(2025, 1, 1),
             onDateSelected = { newDate ->
                 startDate = newDate
                 showStartDatePicker = false
@@ -673,7 +719,7 @@ private fun RowScope.ExpandedFilterContent(
 
     if (showEndDatePicker) {
         Date(
-            selectedDate = endDate,
+            selectedDate = endDate ?: LocalDate(2025, 1, 1),
             onDateSelected = { newDate ->
                 endDate = newDate
                 showEndDatePicker = false
@@ -696,7 +742,7 @@ private fun Toolbar(
             TopAppBarDefaults
                 .centerAlignedTopAppBarColors()
                 .copy(scrolledContainerColor = MaterialTheme.colorScheme.background),
-        title = { },
+        title = { Text(stringResource(Res.string.transaction_search)) },
         navigationIcon = {
             IconButton(
                 onClick = onBack,

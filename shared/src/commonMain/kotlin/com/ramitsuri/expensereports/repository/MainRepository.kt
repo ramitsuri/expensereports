@@ -10,6 +10,7 @@ import com.ramitsuri.expensereports.model.AccountRegisterData
 import com.ramitsuri.expensereports.model.MonthYear
 import com.ramitsuri.expensereports.model.RegisterRow
 import com.ramitsuri.expensereports.model.RunInfo
+import com.ramitsuri.expensereports.model.Transaction
 import com.ramitsuri.expensereports.network.api.Api
 import com.ramitsuri.expensereports.settings.Settings
 import kotlinx.coroutines.flow.Flow
@@ -91,39 +92,49 @@ class MainRepository internal constructor(
         }
 
     fun getTransactions(
-        description: String?,
-        start: LocalDate,
-        end: LocalDate,
-        fromAccount: String?,
-        toAccount: String?,
-        minAmount: BigDecimal?,
-        maxAmount: BigDecimal?,
-    ) = if (description.isNullOrEmpty()) {
-        transactionsDao.get(
-            start = start,
-            end = end,
-        )
-    } else {
-        transactionsDao.get(
-            description = description,
-            start = start,
-            end = end,
-        )
-    }.map { transactions ->
-        transactions.filter { transaction ->
-            val fromAccountMatch =
-                fromAccount.isNullOrEmpty() ||
-                    transaction.fromSplits().any { it.accountName.contains(fromAccount, ignoreCase = true) || it.accountFullPath.contains(fromAccount, ignoreCase = true) }
-            val toAccountMatch =
-                toAccount.isNullOrEmpty() ||
-                    transaction.toSplits().any { it.accountName.contains(toAccount, ignoreCase = true) || it.accountFullPath.contains(toAccount, ignoreCase = true) }
+        description: String? = null,
+        start: LocalDate? = null,
+        end: LocalDate? = null,
+        fromAccount: String? = null,
+        toAccount: String? = null,
+        minAmount: BigDecimal? = null,
+        maxAmount: BigDecimal? = null,
+    ): Flow<List<Transaction>> {
+        val baseFlow = if (start != null && end != null) {
+            transactionsDao.get(start = start, end = end)
+        } else {
+            transactionsDao.getAll()
+        }
+        return baseFlow.map { transactions ->
+            transactions.filter { transaction ->
+                val startMatch = start == null || transaction.date >= start
+                val endMatch = end == null || transaction.date <= end
 
-            val totalAmount = transaction.fromSplits().sumOf { it.amount.abs() }
+                val descQuery = description?.trim()
+                val descriptionMatch = descQuery.isNullOrEmpty() ||
+                    transaction.description.contains(descQuery, ignoreCase = true) ||
+                    transaction.num.contains(descQuery, ignoreCase = true) ||
+                    transaction.splits.any { it.memo.contains(descQuery, ignoreCase = true) }
 
-            val minAmountMatch = minAmount == null || totalAmount >= minAmount
-            val maxAmountMatch = maxAmount == null || totalAmount <= maxAmount
+                val fromAccountMatch = fromAccount.isNullOrEmpty() ||
+                    transaction.fromSplits().any {
+                        it.accountName.contains(fromAccount, ignoreCase = true) ||
+                            it.accountFullPath.contains(fromAccount, ignoreCase = true)
+                    }
 
-            fromAccountMatch && toAccountMatch && minAmountMatch && maxAmountMatch
+                val toAccountMatch = toAccount.isNullOrEmpty() ||
+                    transaction.toSplits().any {
+                        it.accountName.contains(toAccount, ignoreCase = true) ||
+                            it.accountFullPath.contains(toAccount, ignoreCase = true)
+                    }
+
+                val totalAmount = transaction.total
+
+                val minAmountMatch = minAmount == null || totalAmount >= minAmount
+                val maxAmountMatch = maxAmount == null || totalAmount <= maxAmount
+
+                startMatch && endMatch && descriptionMatch && fromAccountMatch && toAccountMatch && minAmountMatch && maxAmountMatch
+            }
         }
     }
 
@@ -211,8 +222,8 @@ class MainRepository internal constructor(
     fun getAllAccountNames(): Flow<List<String>> {
         return accountsDao.getAll().map { accounts ->
             accounts
-                .filter { it.isSelectable }
                 .map { it.fullPath }
+                .filter { it.isNotBlank() }
                 .distinct()
                 .sorted()
         }

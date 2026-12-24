@@ -188,6 +188,10 @@ fun MainScreen(
                                 onFilterApplied = transactionsViewModel::onFilterApplied,
                                 onFromAccountTextUpdated = transactionsViewModel::onFromAccountTextUpdated,
                                 onToAccountTextUpdated = transactionsViewModel::onToAccountTextUpdated,
+                                onAccountClick = { accountGuid ->
+                                    registerViewModel.selectAccount(accountGuid)
+                                    showSearch = false
+                                },
                             )
                         } else {
                             RegisterScreen(

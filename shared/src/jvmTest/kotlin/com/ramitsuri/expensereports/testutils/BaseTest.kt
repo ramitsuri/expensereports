@@ -21,6 +21,9 @@ open class BaseTest : KoinTest {
     @OptIn(ExperimentalPathApi::class)
     @After
     fun tearDown() {
+        runCatching {
+            getKoin().getOrNull<com.ramitsuri.expensereports.database.AppDatabase>()?.close()
+        }
         stopKoin()
         runCatching {
             Paths.get(TEMP_DIR).deleteRecursively()

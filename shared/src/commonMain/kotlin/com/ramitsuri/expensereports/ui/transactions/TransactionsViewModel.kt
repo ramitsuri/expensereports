@@ -5,10 +5,11 @@ import androidx.lifecycle.viewModelScope
 import com.ramitsuri.expensereports.model.Transaction
 import com.ramitsuri.expensereports.repository.MainRepository
 import com.ramitsuri.expensereports.utils.combine
-import com.ramitsuri.expensereports.utils.nowLocal
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -18,24 +19,16 @@ import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
 import java.math.BigDecimal
 import kotlin.time.Clock
+import kotlin.time.Duration.Companion.milliseconds
 
 class TransactionsViewModel(
     mainRepository: MainRepository,
-    private val clock: Clock,
-    private val timeZone: TimeZone,
+    clock: Clock,
+    timeZone: TimeZone,
 ) : ViewModel() {
     private val selectedDescription = MutableStateFlow("")
-    private val selectedEndDate = MutableStateFlow(clock.nowLocal(timeZone).date)
-    private val selectStartDate =
-        selectedEndDate.value.let {
-            MutableStateFlow(
-                LocalDate(
-                    year = it.year,
-                    monthNumber = it.monthNumber,
-                    dayOfMonth = 1,
-                ),
-            )
-        }
+    private val selectedEndDate = MutableStateFlow<LocalDate?>(null)
+    private val selectStartDate = MutableStateFlow<LocalDate?>(null)
 
     private val selectedFromAccount = MutableStateFlow<String?>(null)
     private val selectedToAccount = MutableStateFlow<String?>(null)
@@ -46,8 +39,8 @@ class TransactionsViewModel(
 
     private data class ParamsForRepository(
         val desc: String,
-        val startDate: LocalDate,
-        val endDate: LocalDate,
+        val startDate: LocalDate?,
+        val endDate: LocalDate?,
         val from: String?,
         val to: String?,
         val min: BigDecimal?,
@@ -55,7 +48,7 @@ class TransactionsViewModel(
         val allAccountsList: List<String>,
     )
 
-    @OptIn(ExperimentalCoroutinesApi::class)
+    @OptIn(ExperimentalCoroutinesApi::class, FlowPreview::class)
     val viewState =
         combine(
             selectedDescription,
@@ -68,55 +61,60 @@ class TransactionsViewModel(
             allAccountNames,
         ) { desc, startDate, endDate, from, to, min, max, allAccounts ->
             ParamsForRepository(desc, startDate, endDate, from, to, min, max, allAccounts)
-        }.flatMapLatest { params ->
-            val fromSuggestions =
-                if (params.from.isNullOrEmpty()) {
-                    emptyList()
-                } else {
-                    params.allAccountsList.filter {
-                        it.contains(params.from, ignoreCase = true)
+        }.debounce(200.milliseconds)
+            .flatMapLatest { params ->
+                val fromSuggestions =
+                    if (params.from.isNullOrEmpty()) {
+                        emptyList()
+                    } else {
+                        params.allAccountsList.filter {
+                            it.contains(params.from, ignoreCase = true)
+                        }
                     }
-                }
-            val toSuggestions =
-                if (params.to.isNullOrEmpty()) {
-                    emptyList()
-                } else {
-                    params.allAccountsList.filter {
-                        it.contains(params.to, ignoreCase = true)
+                val toSuggestions =
+                    if (params.to.isNullOrEmpty()) {
+                        emptyList()
+                    } else {
+                        params.allAccountsList.filter {
+                            it.contains(params.to, ignoreCase = true)
+                        }
                     }
+                mainRepository.getTransactions(
+                    description = params.desc.ifEmpty { null },
+                    start = params.startDate,
+                    end = params.endDate,
+                    fromAccount = params.from,
+                    toAccount = params.to,
+                    minAmount = params.min,
+                    maxAmount = params.max,
+                ).map { transactions ->
+                    val matchCount = transactions.size
+                    val totalAmount = transactions.fold(BigDecimal.ZERO) { acc, tx -> acc + tx.total }
+                    TransactionsViewState(
+                        isLoading = false,
+                        description = params.desc,
+                        startDate = params.startDate,
+                        endDate = params.endDate,
+                        filterFromAccount = params.from,
+                        filterToAccount = params.to,
+                        filterMinAmount = params.min,
+                        filterMaxAmount = params.max,
+                        txOrDateList = mapTransactionsToTxOrDate(transactions),
+                        fromAccountSuggestions = fromSuggestions,
+                        toAccountSuggestions = toSuggestions,
+                        matchCount = matchCount,
+                        totalAmount = totalAmount,
+                    )
                 }
-            mainRepository.getTransactions(
-                description = params.desc.ifEmpty { null },
-                start = params.startDate,
-                end = params.endDate,
-                fromAccount = params.from,
-                toAccount = params.to,
-                minAmount = params.min,
-                maxAmount = params.max,
-            ).map { transactions ->
+            }.stateIn(
+                viewModelScope,
+                SharingStarted.WhileSubscribed(5_000),
                 TransactionsViewState(
-                    isLoading = false,
-                    description = params.desc,
-                    startDate = params.startDate,
-                    endDate = params.endDate,
-                    filterFromAccount = params.from,
-                    filterToAccount = params.to,
-                    filterMinAmount = params.min,
-                    filterMaxAmount = params.max,
-                    txOrDateList = mapTransactionsToTxOrDate(transactions),
-                    fromAccountSuggestions = fromSuggestions,
-                    toAccountSuggestions = toSuggestions,
-                )
-            }
-        }.stateIn(
-            viewModelScope,
-            SharingStarted.WhileSubscribed(5_000),
-            TransactionsViewState(
-                startDate = selectStartDate.value,
-                endDate = selectedEndDate.value,
-                description = selectedDescription.value,
-            ),
-        )
+                    startDate = selectStartDate.value,
+                    endDate = selectedEndDate.value,
+                    description = selectedDescription.value,
+                ),
+            )
 
     init {
         viewModelScope.launch {
@@ -128,8 +126,8 @@ class TransactionsViewModel(
 
     fun onFilterApplied(
         description: String,
-        startDate: LocalDate,
-        endDate: LocalDate,
+        startDate: LocalDate?,
+        endDate: LocalDate?,
         fromAccount: String?,
         toAccount: String?,
         minAmount: BigDecimal?,
@@ -149,20 +147,13 @@ class TransactionsViewModel(
     }
 
     fun filterByTag(tag: String?) {
-        if (tag != null) {
-            selectedDescription.update { tag }
-            val today = clock.nowLocal(timeZone).date
-            val oneYearAgo =
-                LocalDate(year = today.year - 1, month = today.month, day = 1)
-            selectStartDate.update { oneYearAgo }
-            selectedEndDate.update { today }
-            selectedFromAccount.update { null }
-            selectedToAccount.update { null }
-            selectedMinAmount.update { null }
-            selectedMaxAmount.update { null }
-        } else {
-            selectedDescription.update { "" }
-        }
+        selectedDescription.update { tag ?: "" }
+        selectStartDate.update { null }
+        selectedEndDate.update { null }
+        selectedFromAccount.update { null }
+        selectedToAccount.update { null }
+        selectedMinAmount.update { null }
+        selectedMaxAmount.update { null }
     }
 
     fun onToAccountTextUpdated(text: String) {
@@ -176,7 +167,6 @@ class TransactionsViewModel(
             .groupBy { it.date }
             .forEach { (date, transactionsOnDate) ->
                 list.add(TransactionsViewState.TxOrDate.Date(date))
-                // transactionsOnDate are already sorted by date due to the initial sort
                 transactionsOnDate.forEach { transaction ->
                     list.add(TransactionsViewState.TxOrDate.Tx(transaction))
                 }

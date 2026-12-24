@@ -76,6 +76,10 @@
     <string name="transactions_filter_min_amount">Min Amount</string>
     <string name="transactions_filter_max_amount">Max Amount</string>
     <string name="transaction_description">Description</string>
+    <string name="transaction_search">Transaction Search</string>
+    <string name="all_time">All time</string>
+    <string name="clear_dates">Clear dates</string>
+    <string name="transactions_match_summary">%1$d matches \u2022 %2$s</string>
 
     <string name="overview">Overview</string>
     <string name="reports">Reports</string>
