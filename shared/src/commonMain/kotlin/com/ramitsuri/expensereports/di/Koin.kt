@@ -14,6 +14,7 @@ import com.ramitsuri.expensereports.notification.NotificationHandler
 import com.ramitsuri.expensereports.repository.MainRepository
 import com.ramitsuri.expensereports.settings.DataStoreKeyValueStore
 import com.ramitsuri.expensereports.settings.Settings
+import com.ramitsuri.expensereports.shared.BuildKonfig
 import com.ramitsuri.expensereports.ui.dashboard.DashboardViewModel
 import com.ramitsuri.expensereports.ui.home.HomeViewModel
 import com.ramitsuri.expensereports.ui.report.ReportViewModel
@@ -157,6 +158,18 @@ internal val coreModule =
 
         factory<CurrentBalancesDao> {
             get<AppDatabase>().currentBalancesDao()
+        }
+
+        factory<Boolean>(qualifier = KoinQualifier.IS_DEBUG) {
+            BuildKonfig.IS_DEBUG
+        }
+
+        factory<Clock> {
+            Clock.System
+        }
+
+        factory<TimeZone> {
+            TimeZone.currentSystemDefault()
         }
 
         factory<IncomeUseCase> {
