@@ -2,6 +2,7 @@ package com.ramitsuri.expensereports.ui.settings
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.ramitsuri.expensereports.repository.MainRepository
 import com.ramitsuri.expensereports.settings.Settings
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
@@ -10,6 +11,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 class SettingsViewModel(
+    private val mainRepository: MainRepository,
     private val settings: Settings,
 ) : ViewModel() {
     val viewState =
@@ -30,6 +32,12 @@ class SettingsViewModel(
     fun setBaseUrl(url: String) {
         viewModelScope.launch {
             settings.setBaseUrl(url)
+        }
+    }
+
+    fun onFullResync() {
+        viewModelScope.launch {
+            mainRepository.refresh(forced = true)
         }
     }
 

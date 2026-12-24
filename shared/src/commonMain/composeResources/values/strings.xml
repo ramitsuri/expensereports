@@ -53,6 +53,8 @@
     <string name="period_previous_year">Last year</string>
 
     <string name="settings_url">URL</string>
+    <string name="settings_full_resync">Full Re-sync</string>
+    <string name="settings_full_resync_subtitle">Re-download all accounts and transactions</string>
     <string name="settings_times_title">Time Info</string>
     <string name="settings_last_fetch_time_format">Fetched recent: %1$s</string>
     <string name="settings_last_full_fetch_time_format">Full fetch: %1$s</string>

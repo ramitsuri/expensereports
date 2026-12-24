@@ -2,6 +2,7 @@ package com.ramitsuri.expensereports.di
 
 import androidx.room.RoomDatabase
 import com.ramitsuri.expensereports.database.AppDatabase
+import com.ramitsuri.expensereports.database.dao.AccountsDao
 import com.ramitsuri.expensereports.database.dao.CurrentBalancesDao
 import com.ramitsuri.expensereports.database.dao.ReportsDao
 import com.ramitsuri.expensereports.database.dao.TransactionsDao
@@ -13,7 +14,6 @@ import com.ramitsuri.expensereports.notification.NotificationHandler
 import com.ramitsuri.expensereports.repository.MainRepository
 import com.ramitsuri.expensereports.settings.DataStoreKeyValueStore
 import com.ramitsuri.expensereports.settings.Settings
-import com.ramitsuri.expensereports.shared.BuildKonfig
 import com.ramitsuri.expensereports.ui.dashboard.DashboardViewModel
 import com.ramitsuri.expensereports.ui.home.HomeViewModel
 import com.ramitsuri.expensereports.ui.report.ReportViewModel
@@ -39,7 +39,7 @@ import org.koin.core.KoinApplication
 import org.koin.core.context.startKoin
 import org.koin.core.module.Module
 import org.koin.core.module.dsl.viewModel
-import org.koin.core.qualifier.named
+import org.koin.core.qualifier.Qualifier
 import org.koin.dsl.module
 import kotlin.time.Clock
 
@@ -124,6 +124,7 @@ internal val coreModule =
 
         single<MainRepository> {
             MainRepository(
+                accountsDao = get<AccountsDao>(),
                 transactionsDao = get<TransactionsDao>(),
                 reportsDao = get<ReportsDao>(),
                 currentBalancesDao = get<CurrentBalancesDao>(),
@@ -142,6 +143,10 @@ internal val coreModule =
             "expense_reports.preferences_pb"
         }
 
+        factory<AccountsDao> {
+            get<AppDatabase>().accountsDao()
+        }
+
         factory<TransactionsDao> {
             get<AppDatabase>().transactionsDao()
         }
@@ -154,20 +159,16 @@ internal val coreModule =
             get<AppDatabase>().currentBalancesDao()
         }
 
-        factory<Boolean>(qualifier = KoinQualifier.IS_DEBUG) {
-            BuildKonfig.IS_DEBUG
-        }
-
-        factory<ExpensesUseCase> {
-            ExpensesUseCase(
+        factory<IncomeUseCase> {
+            IncomeUseCase(
                 mainRepository = get<MainRepository>(),
                 clock = get<Clock>(),
                 timeZone = get<TimeZone>(),
             )
         }
 
-        factory<IncomeUseCase> {
-            IncomeUseCase(
+        factory<ExpensesUseCase> {
+            ExpensesUseCase(
                 mainRepository = get<MainRepository>(),
                 clock = get<Clock>(),
                 timeZone = get<TimeZone>(),
@@ -182,35 +183,7 @@ internal val coreModule =
             )
         }
 
-        factory<MonthEndIncomeExpenseNotificationHelper> {
-            MonthEndIncomeExpenseNotificationHelper(
-                savingsRateUseCase = get<SavingsRateUseCase>(),
-                notificationHandler = get<NotificationHandler>(),
-                settings = get<Settings>(),
-                clock = get<Clock>(),
-                timeZone = get<TimeZone>(),
-            )
-        }
-
-        factory<Clock> {
-            Clock.System
-        }
-
-        factory<TimeZone> {
-            TimeZone.currentSystemDefault()
-        }
-
-        viewModel<DashboardViewModel> {
-            DashboardViewModel(
-                mainRepository = get<MainRepository>(),
-                settings = get<Settings>(),
-                isDesktop = get<Boolean>(qualifier = KoinQualifier.IS_DESKTOP),
-                clock = get<Clock>(),
-                timeZone = get<TimeZone>(),
-            )
-        }
-
-        viewModel<HomeViewModel> {
+        viewModel {
             HomeViewModel(
                 mainRepository = get<MainRepository>(),
                 savingsRateUseCase = get<SavingsRateUseCase>(),
@@ -222,13 +195,15 @@ internal val coreModule =
             )
         }
 
-        viewModel<SettingsViewModel> {
-            SettingsViewModel(
-                settings = get<Settings>(),
+        viewModel {
+            TransactionsViewModel(
+                mainRepository = get<MainRepository>(),
+                clock = get<Clock>(),
+                timeZone = get<TimeZone>(),
             )
         }
 
-        viewModel<ReportViewModel> {
+        viewModel {
             ReportViewModel(
                 mainRepository = get<MainRepository>(),
                 clock = get<Clock>(),
@@ -236,19 +211,42 @@ internal val coreModule =
             )
         }
 
-        viewModel<TransactionsViewModel> {
-            TransactionsViewModel(
+        viewModel {
+            DashboardViewModel(
                 mainRepository = get<MainRepository>(),
+                settings = get<Settings>(),
+                isDesktop = get<Boolean>(qualifier = KoinQualifier.IS_DESKTOP),
+                clock = get<Clock>(),
+                timeZone = get<TimeZone>(),
+            )
+        }
+
+        viewModel {
+            SettingsViewModel(
+                mainRepository = get<MainRepository>(),
+                settings = get<Settings>(),
+            )
+        }
+
+        factory<MonthEndIncomeExpenseNotificationHelper> {
+            MonthEndIncomeExpenseNotificationHelper(
+                savingsRateUseCase = get<SavingsRateUseCase>(),
+                notificationHandler = get<NotificationHandler>(),
+                settings = get<Settings>(),
                 clock = get<Clock>(),
                 timeZone = get<TimeZone>(),
             )
         }
     }
 
-object KoinQualifier {
-    val IO_DISPATCHER = named("io_dispatcher")
-    val IS_DEBUG = named("is_debug")
-    val DATASTORE_FILE_NAME = named("datastore_file_name")
-    val DATABASE_NAME = named("database_name")
-    val IS_DESKTOP = named("is_desktop")
+enum class KoinQualifier : Qualifier {
+    IO_DISPATCHER,
+    IS_DEBUG,
+    IS_DESKTOP,
+    DATABASE_NAME,
+    DATASTORE_FILE_NAME,
+    ;
+
+    override val value: String
+        get() = name
 }

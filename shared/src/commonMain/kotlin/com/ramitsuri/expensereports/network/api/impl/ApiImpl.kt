@@ -1,5 +1,6 @@
 package com.ramitsuri.expensereports.network.api.impl
 
+import com.ramitsuri.expensereports.model.Account
 import com.ramitsuri.expensereports.model.ClientConfig
 import com.ramitsuri.expensereports.model.CurrentBalance
 import com.ramitsuri.expensereports.model.MonthYear
@@ -9,9 +10,12 @@ import com.ramitsuri.expensereports.model.Transaction
 import com.ramitsuri.expensereports.model.toList
 import com.ramitsuri.expensereports.network.NotFoundException
 import com.ramitsuri.expensereports.network.api.Api
+import com.ramitsuri.expensereports.network.api.ApiTransactionChangesResponse
+import com.ramitsuri.expensereports.network.api.TransactionChangesResponse
 import com.ramitsuri.expensereports.network.apiRequest
 import io.ktor.client.HttpClient
 import io.ktor.client.request.get
+import io.ktor.client.request.parameter
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -63,6 +67,31 @@ internal class ApiImpl(
                     Result.failure(errorsOtherThanNotFound.firstNotNullOf { it.exceptionOrNull() })
                 }
         }
+
+    override suspend fun getAccounts(baseUrl: String): Result<List<Account>> {
+        val trimmed = baseUrl.trimEnd('/')
+        return apiRequest(ioDispatcher) {
+            httpClient.get("$trimmed/api/accounts")
+        }
+    }
+
+    override suspend fun getTransactionChanges(
+        baseUrl: String,
+        sinceSeq: Long?,
+        epoch: String?,
+    ): Result<TransactionChangesResponse> {
+        val trimmed = baseUrl.trimEnd('/')
+        return apiRequest<ApiTransactionChangesResponse>(ioDispatcher) {
+            httpClient.get("$trimmed/api/transactions/changes") {
+                if (sinceSeq != null && !epoch.isNullOrBlank()) {
+                    parameter("sinceSeq", sinceSeq)
+                    parameter("epoch", epoch)
+                }
+            }
+        }.map { response ->
+            response.toDomain()
+        }
+    }
 
     override suspend fun getCurrentBalances(
         baseUrl: String,

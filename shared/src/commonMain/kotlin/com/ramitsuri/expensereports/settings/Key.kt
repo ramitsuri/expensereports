@@ -11,4 +11,7 @@ enum class Key(val value: String) {
     RUN_INFO("run_info"),
     IS_PRIVACY_MASKED("is_privacy_masked"),
     CLIENT_CONFIG("client_config"),
+    TX_SYNC_EPOCH("tx_sync_epoch"),
+    LAST_TX_SEQ("last_tx_seq"),
+    LAST_SELECTED_ACCOUNT_GUID("last_selected_account_guid"),
 }

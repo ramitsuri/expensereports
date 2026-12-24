@@ -4,14 +4,17 @@ import androidx.room.Database
 import androidx.room.RoomDatabase
 import androidx.room.TypeConverters
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
+import com.ramitsuri.expensereports.database.dao.AccountsDao
 import com.ramitsuri.expensereports.database.dao.CurrentBalancesDao
 import com.ramitsuri.expensereports.database.dao.ReportsDao
 import com.ramitsuri.expensereports.database.dao.TransactionsDao
 import com.ramitsuri.expensereports.database.model.DbReport
 import com.ramitsuri.expensereports.database.model.DbReportAccount
 import com.ramitsuri.expensereports.database.model.DbReportAccountTotal
+import com.ramitsuri.expensereports.database.model.DbTransaction
+import com.ramitsuri.expensereports.database.model.DbTransactionSplit
+import com.ramitsuri.expensereports.model.Account
 import com.ramitsuri.expensereports.model.CurrentBalance
-import com.ramitsuri.expensereports.model.Transaction
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.serialization.json.Json
 
@@ -20,14 +23,18 @@ import kotlinx.serialization.json.Json
         DbReport::class,
         DbReportAccount::class,
         DbReportAccountTotal::class,
-        Transaction::class,
+        DbTransaction::class,
+        DbTransactionSplit::class,
+        Account::class,
         CurrentBalance::class,
     ],
-    version = 2,
+    version = 3,
     exportSchema = true,
 )
 @TypeConverters(DatabaseConverters::class)
 internal abstract class AppDatabase : RoomDatabase() {
+    abstract fun accountsDao(): AccountsDao
+
     abstract fun transactionsDao(): TransactionsDao
 
     abstract fun reportsDao(): ReportsDao

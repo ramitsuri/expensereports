@@ -1,5 +1,6 @@
 package com.ramitsuri.expensereports.network.api
 
+import com.ramitsuri.expensereports.model.Account
 import com.ramitsuri.expensereports.model.ClientConfig
 import com.ramitsuri.expensereports.model.CurrentBalance
 import com.ramitsuri.expensereports.model.MonthYear
@@ -12,6 +13,14 @@ internal interface Api {
         baseUrl: String,
         since: MonthYear,
     ): Result<List<Transaction>>
+
+    suspend fun getAccounts(baseUrl: String): Result<List<Account>>
+
+    suspend fun getTransactionChanges(
+        baseUrl: String,
+        sinceSeq: Long?,
+        epoch: String?,
+    ): Result<TransactionChangesResponse>
 
     suspend fun getCurrentBalances(
         baseUrl: String,

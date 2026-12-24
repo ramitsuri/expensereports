@@ -1,8 +1,10 @@
 package com.ramitsuri.expensereports.ui.home
 
+import com.ramitsuri.expensereports.database.dao.AccountsDao
 import com.ramitsuri.expensereports.database.dao.CurrentBalancesDao
 import com.ramitsuri.expensereports.database.dao.ReportsDao
 import com.ramitsuri.expensereports.database.dao.TransactionsDao
+import com.ramitsuri.expensereports.model.Account
 import com.ramitsuri.expensereports.model.ClientConfig
 import com.ramitsuri.expensereports.model.CurrentBalance
 import com.ramitsuri.expensereports.model.MonthYear
@@ -11,6 +13,7 @@ import com.ramitsuri.expensereports.model.RunInfo
 import com.ramitsuri.expensereports.model.Transaction
 import com.ramitsuri.expensereports.network.UnknownErrorException
 import com.ramitsuri.expensereports.network.api.Api
+import com.ramitsuri.expensereports.network.api.TransactionChangesResponse
 import com.ramitsuri.expensereports.repository.MainRepository
 import com.ramitsuri.expensereports.settings.Settings
 import com.ramitsuri.expensereports.testutils.BaseTest
@@ -39,6 +42,7 @@ import kotlin.test.assertEquals
 @OptIn(ExperimentalCoroutinesApi::class)
 class HomeViewModelTest : BaseTest() {
     private val settings by inject<Settings>()
+    private val accountsDao by inject<AccountsDao>()
     private val transactionsDao by inject<TransactionsDao>()
     private val currentBalancesDao by inject<CurrentBalancesDao>()
     private val reportsDao by inject<ReportsDao>()
@@ -69,6 +73,7 @@ class HomeViewModelTest : BaseTest() {
         mainRepository =
             MainRepository(
                 api = fakeApi,
+                accountsDao = accountsDao,
                 transactionsDao = transactionsDao,
                 currentBalancesDao = currentBalancesDao,
                 reportsDao = reportsDao,
@@ -102,7 +107,7 @@ class HomeViewModelTest : BaseTest() {
         runTest(testDispatcher) {
             backgroundScope.launch { viewModel.viewState.collect {} }
             val deferred = CompletableDeferred<Unit>()
-            fakeApi.getTransactionsDeferred = deferred
+            fakeApi.getTransactionChangesDeferred = deferred
             fakeApi.shouldThrow = true
 
             viewModel.onRefresh()
@@ -118,23 +123,29 @@ class HomeViewModelTest : BaseTest() {
     @Test
     fun `calling onRefresh twice back-to-back only invokes refresh forced once`() =
         runTest(testDispatcher) {
+            backgroundScope.launch { viewModel.viewState.collect {} }
+            testDispatcher.scheduler.advanceUntilIdle()
+            fakeApi.getTransactionChangesCalls = 0
+
             val deferred = CompletableDeferred<Unit>()
-            fakeApi.getTransactionsDeferred = deferred
+            fakeApi.getTransactionChangesDeferred = deferred
 
             viewModel.onRefresh()
             viewModel.onRefresh()
-            runCurrent()
+            testDispatcher.scheduler.advanceUntilIdle()
 
             deferred.complete(Unit)
-            runCurrent()
+            testDispatcher.scheduler.advanceUntilIdle()
 
-            assertEquals(1, fakeApi.getTransactionsCalls)
+            assertEquals(1, fakeApi.getTransactionChangesCalls)
         }
 
     private class FakeApi : Api {
         var shouldThrow = false
         var getTransactionsCalls = 0
-        var getTransactionsDeferred: CompletableDeferred<Unit>? = null
+        var getAccountsCalls = 0
+        var getTransactionChangesCalls = 0
+        var getTransactionChangesDeferred: CompletableDeferred<Unit>? = null
         var getRunInfoResult: Result<RunInfo> = Result.failure(UnknownErrorException())
 
         override suspend fun getTransactions(
@@ -142,11 +153,36 @@ class HomeViewModelTest : BaseTest() {
             since: MonthYear,
         ): Result<List<Transaction>> {
             getTransactionsCalls++
-            getTransactionsDeferred?.await()
             if (shouldThrow) {
                 throw RuntimeException("Network error")
             }
             return Result.success(emptyList())
+        }
+
+        override suspend fun getAccounts(baseUrl: String): Result<List<Account>> {
+            getAccountsCalls++
+            return Result.success(emptyList())
+        }
+
+        override suspend fun getTransactionChanges(
+            baseUrl: String,
+            sinceSeq: Long?,
+            epoch: String?,
+        ): Result<TransactionChangesResponse> {
+            getTransactionChangesCalls++
+            getTransactionChangesDeferred?.await()
+            if (shouldThrow) {
+                throw RuntimeException("Network error")
+            }
+            return Result.success(
+                TransactionChangesResponse(
+                    epoch = "epoch-1",
+                    latestSeq = 1L,
+                    fullSyncRequired = true,
+                    upserted = emptyList(),
+                    deletedGuids = emptyList(),
+                ),
+            )
         }
 
         override suspend fun getCurrentBalances(

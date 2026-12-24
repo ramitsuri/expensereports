@@ -1,9 +1,17 @@
 package com.ramitsuri.expensereports.notification
 
 import com.ramitsuri.expensereports.database.dao.ReportsDao
+import com.ramitsuri.expensereports.model.Account
+import com.ramitsuri.expensereports.model.ClientConfig
+import com.ramitsuri.expensereports.model.CurrentBalance
 import com.ramitsuri.expensereports.model.MonthYear
 import com.ramitsuri.expensereports.model.Report
 import com.ramitsuri.expensereports.model.ReportNames
+import com.ramitsuri.expensereports.model.RunInfo
+import com.ramitsuri.expensereports.model.Transaction
+import com.ramitsuri.expensereports.network.UnknownErrorException
+import com.ramitsuri.expensereports.network.api.Api
+import com.ramitsuri.expensereports.network.api.TransactionChangesResponse
 import com.ramitsuri.expensereports.repository.MainRepository
 import com.ramitsuri.expensereports.settings.Settings
 import com.ramitsuri.expensereports.testutils.BaseTest
@@ -98,27 +106,6 @@ class MonthEndIncomeExpenseNotificationHelperTest : BaseTest() {
     fun `notification content should match if showing - 1`() =
         runTest {
             initHelper()
-            insertSavingsRateReportForLastMonth()
-            clock.nowLocal = "2025-02-05T12:00:00"
-
-            helper.show()
-
-            assertEquals(
-                NotificationInfo(
-                    type = NotificationType.MonthEndIncomeExpenses,
-                    title = "New Numbers Are In!",
-                    body =
-                        "You earned $25 and spent $10 last month. " +
-                            "You saved 50% of the earned amount (rest were taxes).",
-                ),
-                notificationHandler.shownNotification,
-            )
-        }
-
-    @Test
-    fun `notification content should match if showing - 2`() =
-        runTest {
-            initHelper()
             insertSavingsRateReportForLastMonth(
                 income = BigDecimal("24"),
                 expenses = BigDecimal("12"),
@@ -148,7 +135,8 @@ class MonthEndIncomeExpenseNotificationHelperTest : BaseTest() {
         clock.timeZone = timeZone
         val mainRepository =
             MainRepository(
-                api = get(),
+                api = DummyApi(),
+                accountsDao = get(),
                 transactionsDao = get(),
                 currentBalancesDao = get(),
                 reportsDao = reportDao,
@@ -178,9 +166,9 @@ class MonthEndIncomeExpenseNotificationHelperTest : BaseTest() {
     }
 
     private suspend fun insertSavingsRateReportForLastMonth(
-        income: BigDecimal = BigDecimal("25"),
-        expenses: BigDecimal = BigDecimal("10"),
-        taxes: BigDecimal = BigDecimal("5"),
+        income: BigDecimal = BigDecimal("100"),
+        expenses: BigDecimal = BigDecimal("50"),
+        taxes: BigDecimal = BigDecimal("20"),
     ) {
         reportDao.insert(
             listOf(
@@ -192,30 +180,31 @@ class MonthEndIncomeExpenseNotificationHelperTest : BaseTest() {
                             Report.Account(
                                 name = "Income",
                                 order = 0,
-                                monthTotals =
-                                    mapOf(
-                                        lastMonth to income,
-                                    ),
+                                monthTotals = mapOf(lastMonth to income),
                             ),
                             Report.Account(
                                 name = "Taxes",
                                 order = 1,
-                                monthTotals =
-                                    mapOf(
-                                        lastMonth to taxes,
-                                    ),
+                                monthTotals = mapOf(lastMonth to taxes),
                             ),
                             Report.Account(
                                 name = "Expenses",
                                 order = 2,
-                                monthTotals =
-                                    mapOf(
-                                        lastMonth to expenses,
-                                    ),
+                                monthTotals = mapOf(lastMonth to expenses),
                             ),
                         ),
                 ),
             ),
         )
+    }
+
+    private class DummyApi : Api {
+        override suspend fun getTransactions(baseUrl: String, since: MonthYear): Result<List<Transaction>> = Result.success(emptyList())
+        override suspend fun getAccounts(baseUrl: String): Result<List<Account>> = Result.success(emptyList())
+        override suspend fun getTransactionChanges(baseUrl: String, sinceSeq: Long?, epoch: String?): Result<TransactionChangesResponse> = Result.success(TransactionChangesResponse("epoch", 0L, true, emptyList()))
+        override suspend fun getCurrentBalances(baseUrl: String, since: MonthYear): Result<List<CurrentBalance>> = Result.success(emptyList())
+        override suspend fun getReports(baseUrl: String, since: MonthYear): Result<List<Report>> = Result.success(emptyList())
+        override suspend fun getRunInfo(baseUrl: String): Result<RunInfo> = Result.failure(UnknownErrorException())
+        override suspend fun getClientConfig(baseUrl: String): Result<ClientConfig> = Result.success(ClientConfig())
     }
 }

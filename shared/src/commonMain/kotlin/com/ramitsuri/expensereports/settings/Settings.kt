@@ -180,5 +180,41 @@ class Settings internal constructor(
             }
     }
 
+    suspend fun getTxSyncEpoch(): String? {
+        return keyValueStore.getString(Key.TX_SYNC_EPOCH, null)
+    }
+
+    suspend fun setTxSyncEpoch(epoch: String?) {
+        keyValueStore.putString(Key.TX_SYNC_EPOCH, epoch)
+    }
+
+    fun getTxSyncEpochFlow(): Flow<String?> {
+        return keyValueStore.getStringFlow(Key.TX_SYNC_EPOCH, null)
+    }
+
+    suspend fun getLastTxSeq(): Long? {
+        return keyValueStore.getString(Key.LAST_TX_SEQ, null)?.toLongOrNull()
+    }
+
+    suspend fun setLastTxSeq(seq: Long?) {
+        keyValueStore.putString(Key.LAST_TX_SEQ, seq?.toString())
+    }
+
+    fun getLastTxSeqFlow(): Flow<Long?> {
+        return keyValueStore.getStringFlow(Key.LAST_TX_SEQ, null).map { it?.toLongOrNull() }
+    }
+
+    suspend fun getLastSelectedAccountGuid(): String? {
+        return keyValueStore.getString(Key.LAST_SELECTED_ACCOUNT_GUID, null)
+    }
+
+    suspend fun setLastSelectedAccountGuid(guid: String?) {
+        keyValueStore.putString(Key.LAST_SELECTED_ACCOUNT_GUID, guid)
+    }
+
+    fun getLastSelectedAccountGuidFlow(): Flow<String?> {
+        return keyValueStore.getStringFlow(Key.LAST_SELECTED_ACCOUNT_GUID, null)
+    }
+
     private val distantPast = Instant.parse("2000-01-01T12:00:00Z")
 }

@@ -1,9 +1,11 @@
 package com.ramitsuri.expensereports.repository
 
+import com.ramitsuri.expensereports.database.dao.AccountsDao
 import com.ramitsuri.expensereports.database.dao.CurrentBalancesDao
 import com.ramitsuri.expensereports.database.dao.ReportsDao
 import com.ramitsuri.expensereports.database.dao.TransactionsDao
 import com.ramitsuri.expensereports.log.logI
+import com.ramitsuri.expensereports.model.Account
 import com.ramitsuri.expensereports.model.MonthYear
 import com.ramitsuri.expensereports.model.RunInfo
 import com.ramitsuri.expensereports.network.api.Api
@@ -24,6 +26,7 @@ import kotlin.time.Instant
 
 class MainRepository internal constructor(
     private val api: Api,
+    private val accountsDao: AccountsDao,
     private val transactionsDao: TransactionsDao,
     private val currentBalancesDao: CurrentBalancesDao,
     private val reportsDao: ReportsDao,
@@ -35,37 +38,51 @@ class MainRepository internal constructor(
 
     suspend fun refresh(forced: Boolean = false) =
         refreshMutex.withLock {
+            refreshAccounts()
+            refreshTransactions(forced)
+
             val now = clock.now()
             val lastFetch = settings.getLastFetchTime()
-            if (!forced) {
+            val fetchFromStart = (now.minus(settings.getLastFullFetchTime()) >= 21.days) || forced
+
+            val shouldRefreshGated = if (!forced) {
                 val runInfo = getRunInfo()
                 if (runInfo == null) {
                     if (now.minus(lastFetch) < 6.hours) {
-                        logI(TAG) { "Skipping refresh, less than 6 hours since last fetch" }
-                        return@withLock
+                        logI(TAG) { "Skipping gated refresh, less than 6 hours since last fetch" }
+                        false
+                    } else {
+                        true
                     }
                 } else {
                     if (lastFetch > runInfo.lastRunTime) {
-                        logI(TAG) { "Skipping refresh, last fetch time is after last run time" }
-                        return@withLock
+                        logI(TAG) { "Skipping gated refresh, last fetch time is after last run time" }
+                        false
+                    } else {
+                        true
                     }
                 }
+            } else {
+                true
             }
-            val fetchFromStart = (now.minus(settings.getLastFullFetchTime()) >= 21.days) || forced
-            logI(TAG) { "Refreshing data, fetchFromStart: $fetchFromStart" }
-            listOf(
-                refreshTransactions(fetchFromStart),
-                refreshCurrentBalances(fetchFromStart),
-                refreshReports(fetchFromStart),
-                refreshRunInfo(),
-                refreshClientConfig(),
-            ).let { results ->
-                if (results.all { successful -> successful }) {
-                    val completedAt = clock.now()
-                    settings.setLastFetchTime(completedAt)
-                    if (fetchFromStart) {
-                        settings.setLastFullFetchTime(completedAt)
-                    }
+
+            val gatedResults = if (shouldRefreshGated) {
+                logI(TAG) { "Refreshing gated data, fetchFromStart: $fetchFromStart" }
+                listOf(
+                    refreshCurrentBalances(fetchFromStart),
+                    refreshReports(fetchFromStart),
+                    refreshRunInfo(),
+                    refreshClientConfig(),
+                )
+            } else {
+                emptyList()
+            }
+
+            if (shouldRefreshGated && gatedResults.all { successful -> successful }) {
+                val completedAt = clock.now()
+                settings.setLastFetchTime(completedAt)
+                if (fetchFromStart) {
+                    settings.setLastFullFetchTime(completedAt)
                 }
             }
         }
@@ -93,10 +110,10 @@ class MainRepository internal constructor(
         transactions.filter { transaction ->
             val fromAccountMatch =
                 fromAccount.isNullOrEmpty() ||
-                    transaction.fromSplits().any { it.accountName.contains(fromAccount, ignoreCase = true) }
+                    transaction.fromSplits().any { it.accountName.contains(fromAccount, ignoreCase = true) || it.accountFullPath.contains(fromAccount, ignoreCase = true) }
             val toAccountMatch =
                 toAccount.isNullOrEmpty() ||
-                    transaction.toSplits().any { it.accountName.contains(toAccount, ignoreCase = true) }
+                    transaction.toSplits().any { it.accountName.contains(toAccount, ignoreCase = true) || it.accountFullPath.contains(toAccount, ignoreCase = true) }
 
             val totalAmount = transaction.fromSplits().sumOf { it.amount.abs() }
 
@@ -114,26 +131,46 @@ class MainRepository internal constructor(
         monthYears: List<MonthYear>,
     ) = reportsDao.get(reportName, monthYears)
 
+    fun getAccounts(): Flow<List<Account>> = accountsDao.getAll()
+
+    fun getAccount(guid: String): Flow<Account?> = accountsDao.getByGuid(guid)
+
     fun getAllAccountNames(): Flow<List<String>> {
-        return transactionsDao.getAll().map { transactions ->
-            transactions
-                .flatMap { it.splits }
-                .map { it.accountName }
+        return accountsDao.getAll().map { accounts ->
+            accounts
+                .filter { it.isSelectable }
+                .map { it.fullPath }
                 .distinct()
                 .sorted()
         }
     }
 
-    private suspend fun refreshTransactions(fetchFromStart: Boolean): Boolean {
+    private suspend fun refreshAccounts(): Boolean {
         val baseUrl = settings.getBaseUrl()
-        api.getTransactions(
+        api.getAccounts(baseUrl = baseUrl).onSuccess { accounts ->
+            accountsDao.replaceAll(accounts)
+            return true
+        }
+        return false
+    }
+
+    private suspend fun refreshTransactions(forced: Boolean): Boolean {
+        val baseUrl = settings.getBaseUrl()
+        val sinceSeq = if (forced) null else settings.getLastTxSeq()
+        val epoch = if (forced) null else settings.getTxSyncEpoch()
+
+        api.getTransactionChanges(
             baseUrl = baseUrl,
-            since = settings.getLastTxFetchTime().toSince(fetchFromStart),
-        ).onSuccess {
-            if (fetchFromStart) {
-                transactionsDao.deleteAll()
-            }
-            transactionsDao.insert(it)
+            sinceSeq = sinceSeq,
+            epoch = epoch,
+        ).onSuccess { response ->
+            transactionsDao.applySync(
+                fullSyncRequired = response.fullSyncRequired,
+                upserted = response.upserted,
+                deletedGuids = response.deletedGuids,
+            )
+            settings.setTxSyncEpoch(response.epoch)
+            settings.setLastTxSeq(response.latestSeq)
             settings.setLastTxFetchTime(clock.now())
             return true
         }

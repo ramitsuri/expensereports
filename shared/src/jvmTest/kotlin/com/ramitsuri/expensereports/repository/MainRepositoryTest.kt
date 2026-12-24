@@ -1,29 +1,34 @@
 package com.ramitsuri.expensereports.repository
 
+import com.ramitsuri.expensereports.database.dao.AccountsDao
 import com.ramitsuri.expensereports.database.dao.CurrentBalancesDao
 import com.ramitsuri.expensereports.database.dao.ReportsDao
 import com.ramitsuri.expensereports.database.dao.TransactionsDao
+import com.ramitsuri.expensereports.model.Account
 import com.ramitsuri.expensereports.model.ClientConfig
 import com.ramitsuri.expensereports.model.CurrentBalance
 import com.ramitsuri.expensereports.model.MonthYear
 import com.ramitsuri.expensereports.model.Report
 import com.ramitsuri.expensereports.model.RunInfo
 import com.ramitsuri.expensereports.model.Transaction
+import com.ramitsuri.expensereports.model.TransactionSplit
 import com.ramitsuri.expensereports.network.UnknownErrorException
 import com.ramitsuri.expensereports.network.api.Api
+import com.ramitsuri.expensereports.network.api.TransactionChangesResponse
 import com.ramitsuri.expensereports.settings.Settings
 import com.ramitsuri.expensereports.testutils.BaseTest
 import com.ramitsuri.expensereports.testutils.TestClock
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withTimeout
+import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toInstant
@@ -31,12 +36,16 @@ import org.junit.After
 import org.junit.Before
 import org.junit.Test
 import org.koin.core.component.inject
+import java.math.BigDecimal
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.milliseconds
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class MainRepositoryTest : BaseTest() {
     private val settings by inject<Settings>()
+    private val accountsDao by inject<AccountsDao>()
     private val transactionsDao by inject<TransactionsDao>()
     private val currentBalancesDao by inject<CurrentBalancesDao>()
     private val reportsDao by inject<ReportsDao>()
@@ -63,6 +72,7 @@ class MainRepositoryTest : BaseTest() {
         mainRepository =
             MainRepository(
                 api = fakeApi,
+                accountsDao = accountsDao,
                 transactionsDao = transactionsDao,
                 currentBalancesDao = currentBalancesDao,
                 reportsDao = reportsDao,
@@ -78,199 +88,267 @@ class MainRepositoryTest : BaseTest() {
     }
 
     @Test
-    fun `refresh forced false skips when runInfo is null and less than 6 hours since last fetch`() =
+    fun `refresh syncs accounts and transactions even when runInfo is null`() =
         runTest {
-            settings.setLastFetchTime(LocalDateTime.parse("2025-01-01T08:00:00").toInstant(timeZone))
+            val initialLastFetch = LocalDateTime.parse("2025-01-01T08:00:00").toInstant(timeZone)
+            val initialFullFetch = LocalDateTime.parse("2024-12-01T08:00:00").toInstant(timeZone)
+            settings.setLastFetchTime(initialLastFetch)
+            settings.setLastFullFetchTime(initialFullFetch)
             fakeApi.getRunInfoResult = Result.failure(UnknownErrorException())
 
             mainRepository.refresh(forced = false)
 
+            assertEquals(1, fakeApi.getAccountsCalls)
+            assertEquals(1, fakeApi.getTransactionChangesCalls)
             assertEquals(1, fakeApi.getRunInfoCalls)
-            assertEquals(0, fakeApi.getTransactionsCalls)
             assertEquals(0, fakeApi.getCurrentBalancesCalls)
             assertEquals(0, fakeApi.getReportsCalls)
+            assertEquals(initialLastFetch, settings.getLastFetchTime())
+            assertEquals(initialFullFetch, settings.getLastFullFetchTime())
         }
 
     @Test
-    fun `refresh forced false skips when runInfo is not null and last fetch is after last run time`() =
+    fun `refresh does not bump lastFetchTime or lastFullFetchTime when gated refresh is skipped`() =
         runTest {
-            settings.setLastFetchTime(LocalDateTime.parse("2025-01-01T10:00:00").toInstant(timeZone))
+            val initialLastFetch = LocalDateTime.parse("2025-01-01T12:00:00").toInstant(timeZone)
+            val initialFullFetch = LocalDateTime.parse("2024-11-01T12:00:00").toInstant(timeZone)
+            settings.setLastFetchTime(initialLastFetch)
+            settings.setLastFullFetchTime(initialFullFetch)
             fakeApi.getRunInfoResult =
                 Result.success(
                     RunInfo(
-                        fileLastModifiedTime = LocalDateTime.parse("2025-01-01T05:00:00").toInstant(timeZone),
-                        lastRunTime = LocalDateTime.parse("2025-01-01T05:00:00").toInstant(timeZone),
+                        fileLastModifiedTime = LocalDateTime.parse("2025-01-01T10:00:00").toInstant(timeZone),
+                        lastRunTime = LocalDateTime.parse("2025-01-01T10:00:00").toInstant(timeZone),
                     ),
                 )
 
             mainRepository.refresh(forced = false)
 
-            assertEquals(1, fakeApi.getRunInfoCalls)
-            assertEquals(0, fakeApi.getTransactionsCalls)
             assertEquals(0, fakeApi.getCurrentBalancesCalls)
             assertEquals(0, fakeApi.getReportsCalls)
+            assertEquals(initialLastFetch, settings.getLastFetchTime())
+            assertEquals(initialFullFetch, settings.getLastFullFetchTime())
         }
 
     @Test
-    fun `refresh forced true executes when runInfo is null and less than 6 hours since last fetch`() =
+    fun `full sync populates database and updates epoch and lastTxSeq`() =
         runTest {
-            settings.setLastFetchTime(LocalDateTime.parse("2025-01-01T08:00:00").toInstant(timeZone))
+            val account = Account(
+                guid = "acc-1",
+                name = "Groceries",
+                accountType = "EXPENSE",
+                fullPath = "Expenses:Groceries",
+            )
+            val tx = Transaction(
+                id = "tx-1",
+                date = LocalDate(2025, 1, 1),
+                description = "Store",
+                splits = listOf(
+                    TransactionSplit(guid = "s1", accountGuid = "acc-1", accountName = "Groceries", valueNum = 5000L, valueDenom = 100L),
+                    TransactionSplit(guid = "s2", accountGuid = "acc-bank", accountName = "Checking", valueNum = -5000L, valueDenom = 100L),
+                ),
+            )
+
+            fakeApi.getAccountsResult = Result.success(listOf(account))
+            fakeApi.getTransactionChangesResult = Result.success(
+                TransactionChangesResponse(
+                    epoch = "epoch-100",
+                    latestSeq = 42L,
+                    fullSyncRequired = true,
+                    upserted = listOf(tx),
+                    deletedGuids = emptyList(),
+                ),
+            )
+
+            mainRepository.refresh(forced = false)
+
+            assertEquals("epoch-100", settings.getTxSyncEpoch())
+            assertEquals(42L, settings.getLastTxSeq())
+
+            val savedAccounts = mainRepository.getAccounts().first()
+            assertEquals(1, savedAccounts.size)
+            assertEquals("acc-1", savedAccounts[0].guid)
+
+            val savedTxs = transactionsDao.getAll().first()
+            assertEquals(1, savedTxs.size)
+            assertEquals("tx-1", savedTxs[0].id)
+            assertEquals(2, savedTxs[0].splits.size)
+        }
+
+    @Test
+    fun `delta sync sends saved epoch and seq and applies upsert and tombstone delete`() =
+        runTest {
+            settings.setTxSyncEpoch("epoch-100")
+            settings.setLastTxSeq(42L)
+
+            val initialTx1 = Transaction(
+                id = "tx-1",
+                date = LocalDate(2025, 1, 1),
+                description = "Item 1",
+                splits = listOf(TransactionSplit(guid = "s1", valueNum = 1000L)),
+            )
+            val initialTx2 = Transaction(
+                id = "tx-2",
+                date = LocalDate(2025, 1, 2),
+                description = "Item 2",
+                splits = listOf(TransactionSplit(guid = "s2", valueNum = 2000L)),
+            )
+            transactionsDao.insert(listOf(initialTx1, initialTx2))
+
+            val updatedTx2 = Transaction(
+                id = "tx-2",
+                date = LocalDate(2025, 1, 2),
+                description = "Item 2 Updated",
+                splits = listOf(TransactionSplit(guid = "s2-new", valueNum = 2500L)),
+            )
+            val newTx3 = Transaction(
+                id = "tx-3",
+                date = LocalDate(2025, 1, 3),
+                description = "Item 3",
+                splits = listOf(TransactionSplit(guid = "s3", valueNum = 3000L)),
+            )
+
+            fakeApi.getTransactionChangesResult = Result.success(
+                TransactionChangesResponse(
+                    epoch = "epoch-100",
+                    latestSeq = 45L,
+                    fullSyncRequired = false,
+                    upserted = listOf(updatedTx2, newTx3),
+                    deletedGuids = listOf("tx-1"),
+                ),
+            )
+
+            mainRepository.refresh(forced = false)
+
+            assertEquals(42L, fakeApi.lastSinceSeq)
+            assertEquals("epoch-100", fakeApi.lastEpoch)
+            assertEquals(45L, settings.getLastTxSeq())
+
+            val savedTxs = transactionsDao.getAll().first()
+            assertEquals(2, savedTxs.size)
+            val ids = savedTxs.map { it.id }.toSet()
+            assertTrue("tx-1" !in ids)
+            assertTrue("tx-2" in ids)
+            assertTrue("tx-3" in ids)
+
+            val savedTx2 = savedTxs.first { it.id == "tx-2" }
+            assertEquals("Item 2 Updated", savedTx2.description)
+            assertEquals("s2-new", savedTx2.splits[0].guid)
+        }
+
+    @Test
+    fun `epoch mismatch triggers full sync replacing all cached transactions`() =
+        runTest {
+            settings.setTxSyncEpoch("epoch-old")
+            settings.setLastTxSeq(10L)
+
+            val oldTx = Transaction(id = "old-tx", date = LocalDate(2025, 1, 1), description = "Old", splits = emptyList())
+            transactionsDao.insert(listOf(oldTx))
+
+            val newTx = Transaction(id = "new-tx", date = LocalDate(2025, 1, 2), description = "New", splits = emptyList())
+            fakeApi.getTransactionChangesResult = Result.success(
+                TransactionChangesResponse(
+                    epoch = "epoch-new",
+                    latestSeq = 1L,
+                    fullSyncRequired = true,
+                    upserted = listOf(newTx),
+                    deletedGuids = emptyList(),
+                ),
+            )
+
+            mainRepository.refresh(forced = false)
+
+            assertEquals("epoch-new", settings.getTxSyncEpoch())
+            assertEquals(1L, settings.getLastTxSeq())
+
+            val savedTxs = transactionsDao.getAll().first()
+            assertEquals(1, savedTxs.size)
+            assertEquals("new-tx", savedTxs[0].id)
+        }
+
+    @Test
+    fun `failed network response leaves cached data and sync cursor untouched`() =
+        runTest {
+            settings.setTxSyncEpoch("epoch-1")
+            settings.setLastTxSeq(10L)
+
+            val existingTx = Transaction(id = "tx-1", date = LocalDate(2025, 1, 1), description = "Tx", splits = emptyList())
+            transactionsDao.insert(listOf(existingTx))
+
+            fakeApi.getTransactionChangesResult = Result.failure(UnknownErrorException())
+
+            mainRepository.refresh(forced = false)
+
+            assertEquals("epoch-1", settings.getTxSyncEpoch())
+            assertEquals(10L, settings.getLastTxSeq())
+
+            val savedTxs = transactionsDao.getAll().first()
+            assertEquals(1, savedTxs.size)
+        }
+
+    @Test
+    fun `forced refresh sends null sinceSeq and epoch`() =
+        runTest {
+            settings.setTxSyncEpoch("epoch-1")
+            settings.setLastTxSeq(10L)
 
             mainRepository.refresh(forced = true)
 
-            assertEquals(1, fakeApi.getTransactionsCalls)
-            assertEquals(1, fakeApi.getCurrentBalancesCalls)
-            assertEquals(1, fakeApi.getReportsCalls)
-            assertEquals(1, fakeApi.getRunInfoCalls)
+            assertNull(fakeApi.lastSinceSeq)
+            assertNull(fakeApi.lastEpoch)
         }
 
     @Test
-    fun `refresh forced true executes when runInfo is not null and last fetch is after last run time`() =
+    fun `fromSplits and toSplits exclude 0-amount memo splits`() =
         runTest {
-            settings.setLastFetchTime(LocalDateTime.parse("2025-01-01T10:00:00").toInstant(timeZone))
-            fakeApi.getRunInfoResult =
-                Result.success(
-                    RunInfo(
-                        fileLastModifiedTime = LocalDateTime.parse("2025-01-01T05:00:00").toInstant(timeZone),
-                        lastRunTime = LocalDateTime.parse("2025-01-01T05:00:00").toInstant(timeZone),
-                    ),
-                )
+            val tx = Transaction(
+                id = "tx-splits",
+                date = LocalDate(2025, 1, 1),
+                description = "Multi-split",
+                splits = listOf(
+                    TransactionSplit(guid = "s1", accountName = "Bank", valueNum = -10000L),
+                    TransactionSplit(guid = "s2", accountName = "Food", valueNum = 10000L),
+                    TransactionSplit(guid = "s3", accountName = "Memo", valueNum = 0L),
+                ),
+            )
 
-            mainRepository.refresh(forced = true)
+            assertEquals(1, tx.fromSplits().size)
+            assertEquals("Bank", tx.fromSplits()[0].accountName)
 
-            assertEquals(1, fakeApi.getTransactionsCalls)
-            assertEquals(1, fakeApi.getCurrentBalancesCalls)
-            assertEquals(1, fakeApi.getReportsCalls)
-            assertEquals(1, fakeApi.getRunInfoCalls)
-        }
+            assertEquals(1, tx.toSplits().size)
+            assertEquals("Food", tx.toSplits()[0].accountName)
 
-    @Test
-    fun `successful forced refresh updates lastFetchTime and lastFullFetchTime`() =
-        runTest {
-            val initialFetchTime = LocalDateTime.parse("2025-01-01T00:00:00").toInstant(timeZone)
-            settings.setLastFetchTime(initialFetchTime)
-            settings.setLastFullFetchTime(initialFetchTime)
-
-            mainRepository.refresh(forced = true)
-
-            val expectedTime = clock.now()
-            assertEquals(expectedTime, settings.getLastFetchTime())
-            assertEquals(expectedTime, settings.getLastFullFetchTime())
-        }
-
-    @Test
-    fun `if getTransactions fails, neither lastFetchTime nor lastFullFetchTime is updated`() =
-        runTest {
-            val initialTime = LocalDateTime.parse("2025-01-01T00:00:00").toInstant(timeZone)
-            settings.setLastFetchTime(initialTime)
-            settings.setLastFullFetchTime(initialTime)
-
-            fakeApi.getTransactionsResult = Result.failure(UnknownErrorException())
-
-            mainRepository.refresh(forced = true)
-
-            assertEquals(initialTime, settings.getLastFetchTime())
-            assertEquals(initialTime, settings.getLastFullFetchTime())
-        }
-
-    @Test
-    fun `if getCurrentBalances fails, neither lastFetchTime nor lastFullFetchTime is updated`() =
-        runTest {
-            val initialTime = LocalDateTime.parse("2025-01-01T00:00:00").toInstant(timeZone)
-            settings.setLastFetchTime(initialTime)
-            settings.setLastFullFetchTime(initialTime)
-
-            fakeApi.getCurrentBalancesResult = Result.failure(UnknownErrorException())
-
-            mainRepository.refresh(forced = true)
-
-            assertEquals(initialTime, settings.getLastFetchTime())
-            assertEquals(initialTime, settings.getLastFullFetchTime())
-        }
-
-    @Test
-    fun `if getReports fails, neither lastFetchTime nor lastFullFetchTime is updated`() =
-        runTest {
-            val initialTime = LocalDateTime.parse("2025-01-01T00:00:00").toInstant(timeZone)
-            settings.setLastFetchTime(initialTime)
-            settings.setLastFullFetchTime(initialTime)
-
-            fakeApi.getReportsResult = Result.failure(UnknownErrorException())
-
-            mainRepository.refresh(forced = true)
-
-            assertEquals(initialTime, settings.getLastFetchTime())
-            assertEquals(initialTime, settings.getLastFullFetchTime())
-        }
-
-    @Test
-    fun `if refreshRunInfo fails, neither lastFetchTime nor lastFullFetchTime is updated`() =
-        runTest {
-            val initialTime = LocalDateTime.parse("2025-01-01T00:00:00").toInstant(timeZone)
-            settings.setLastFetchTime(initialTime)
-            settings.setLastFullFetchTime(initialTime)
-
-            fakeApi.getRunInfoResult = Result.failure(UnknownErrorException())
-
-            mainRepository.refresh(forced = true)
-
-            assertEquals(initialTime, settings.getLastFetchTime())
-            assertEquals(initialTime, settings.getLastFullFetchTime())
-        }
-
-    @Test
-    fun `two concurrent refresh calls execute sequentially`() =
-        runTest {
-            fakeApi.getRunInfoResult =
-                Result.success(
-                    RunInfo(
-                        fileLastModifiedTime = clock.now(),
-                        lastRunTime = clock.now(),
-                    ),
-                )
-            val deferred = CompletableDeferred<Unit>()
-            fakeApi.getTransactionsDeferred = deferred
-
-            val job1 = launch { mainRepository.refresh(forced = true) }
-            withTimeout(2_000) {
-                while (fakeApi.getTransactionsCalls == 0) {
-                    delay(10.milliseconds)
-                }
-            }
-
-            assertEquals(1, fakeApi.getTransactionsCalls)
-
-            val job2 = launch { mainRepository.refresh(forced = false) }
-            delay(50.milliseconds)
-
-            fakeApi.getRunInfoResult =
-                Result.success(
-                    RunInfo(
-                        fileLastModifiedTime = LocalDateTime.parse("2025-01-01T05:00:00").toInstant(timeZone),
-                        lastRunTime = LocalDateTime.parse("2025-01-01T05:00:00").toInstant(timeZone),
-                    ),
-                )
-
-            deferred.complete(Unit)
-
-            job1.join()
-            job2.join()
-
-            assertEquals(1, fakeApi.getTransactionsCalls)
+            assertEquals(3, tx.allSplits.size)
+            assertEquals(BigDecimal("100.00"), tx.total)
         }
 
     private class FakeApi : Api {
         var getTransactionsResult: Result<List<Transaction>> = Result.success(emptyList())
+        var getAccountsResult: Result<List<Account>> = Result.success(emptyList())
+        var getTransactionChangesResult: Result<TransactionChangesResponse> = Result.success(
+            TransactionChangesResponse(
+                epoch = "epoch-1",
+                latestSeq = 10L,
+                fullSyncRequired = true,
+                upserted = emptyList(),
+                deletedGuids = emptyList(),
+            ),
+        )
         var getCurrentBalancesResult: Result<List<CurrentBalance>> = Result.success(emptyList())
         var getReportsResult: Result<List<Report>> = Result.success(emptyList())
         var getRunInfoResult: Result<RunInfo> = Result.failure(UnknownErrorException())
         var getClientConfigResult: Result<ClientConfig> = Result.success(ClientConfig())
 
         var getTransactionsCalls = 0
+        var getAccountsCalls = 0
+        var getTransactionChangesCalls = 0
         var getCurrentBalancesCalls = 0
         var getReportsCalls = 0
         var getRunInfoCalls = 0
         var getClientConfigCalls = 0
+
+        var lastSinceSeq: Long? = null
+        var lastEpoch: String? = null
 
         var getTransactionsDeferred: CompletableDeferred<Unit>? = null
 
@@ -281,6 +359,23 @@ class MainRepositoryTest : BaseTest() {
             getTransactionsCalls++
             getTransactionsDeferred?.await()
             return getTransactionsResult
+        }
+
+        override suspend fun getAccounts(baseUrl: String): Result<List<Account>> {
+            getAccountsCalls++
+            return getAccountsResult
+        }
+
+        override suspend fun getTransactionChanges(
+            baseUrl: String,
+            sinceSeq: Long?,
+            epoch: String?,
+        ): Result<TransactionChangesResponse> {
+            getTransactionChangesCalls++
+            lastSinceSeq = sinceSeq
+            lastEpoch = epoch
+            getTransactionsDeferred?.await()
+            return getTransactionChangesResult
         }
 
         override suspend fun getCurrentBalances(

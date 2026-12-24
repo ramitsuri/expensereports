@@ -46,6 +46,8 @@ import expensereports.shared.generated.resources.cancel
 import expensereports.shared.generated.resources.ok
 import expensereports.shared.generated.resources.settings_fetch_never
 import expensereports.shared.generated.resources.settings_file_last_modified_time_format
+import expensereports.shared.generated.resources.settings_full_resync
+import expensereports.shared.generated.resources.settings_full_resync_subtitle
 import expensereports.shared.generated.resources.settings_last_fetch_time_format
 import expensereports.shared.generated.resources.settings_last_full_fetch_time_format
 import expensereports.shared.generated.resources.settings_last_run_time_format
@@ -60,6 +62,7 @@ import kotlin.time.Instant
 fun SettingsScreen(
     viewState: SettingsViewState,
     onUrlSet: (String) -> Unit,
+    onFullResync: () -> Unit = {},
     onBack: () -> Unit,
 ) {
     var showUrlDialog by remember { mutableStateOf(false) }
@@ -90,6 +93,12 @@ fun SettingsScreen(
                     title = stringResource(Res.string.settings_url),
                     subtitle = viewState.url,
                     onClick = { showUrlDialog = true },
+                    showProgress = false,
+                )
+                SettingsItem(
+                    title = stringResource(Res.string.settings_full_resync),
+                    subtitle = stringResource(Res.string.settings_full_resync_subtitle),
+                    onClick = onFullResync,
                     showProgress = false,
                 )
                 TimesItem(viewState.times)
