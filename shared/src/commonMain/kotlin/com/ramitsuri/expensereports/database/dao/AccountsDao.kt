@@ -10,7 +10,7 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 internal interface AccountsDao {
-    @Query("SELECT * FROM db_account")
+    @Query("SELECT * FROM db_account ORDER BY full_path ASC")
     fun getAll(): Flow<List<Account>>
 
     @Query("SELECT * FROM db_account WHERE guid = :guid")

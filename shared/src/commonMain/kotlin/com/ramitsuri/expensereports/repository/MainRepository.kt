@@ -6,11 +6,14 @@ import com.ramitsuri.expensereports.database.dao.ReportsDao
 import com.ramitsuri.expensereports.database.dao.TransactionsDao
 import com.ramitsuri.expensereports.log.logI
 import com.ramitsuri.expensereports.model.Account
+import com.ramitsuri.expensereports.model.AccountRegisterData
 import com.ramitsuri.expensereports.model.MonthYear
+import com.ramitsuri.expensereports.model.RegisterRow
 import com.ramitsuri.expensereports.model.RunInfo
 import com.ramitsuri.expensereports.network.api.Api
 import com.ramitsuri.expensereports.settings.Settings
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -133,7 +136,77 @@ class MainRepository internal constructor(
 
     fun getAccounts(): Flow<List<Account>> = accountsDao.getAll()
 
+    fun getSelectableAccounts(): Flow<List<Account>> =
+        accountsDao.getAll().map { accounts ->
+            accounts.filter { it.isSelectable }
+        }
+
     fun getAccount(guid: String): Flow<Account?> = accountsDao.getByGuid(guid)
+
+    fun getAccountRegister(
+        accountGuid: String,
+        orderDescending: Boolean = true,
+        searchQuery: String? = null,
+    ): Flow<AccountRegisterData> {
+        return combine(
+            getAccount(accountGuid),
+            transactionsDao.getForAccountWithSplits(accountGuid),
+        ) { account, txWithSplitsList ->
+            val sortedAsc = txWithSplitsList.map { it.toDomain() }
+            var runningBalance = 0L
+            val rowsAsc = sortedAsc.map { tx ->
+                val netAmountCents = tx.splits
+                    .filter { it.accountGuid == accountGuid }
+                    .sumOf { it.valueNum }
+                runningBalance += netAmountCents
+
+                val transferDisplay = when {
+                    tx.splits.size == 2 -> {
+                        tx.splits.firstOrNull { it.accountGuid != accountGuid }?.accountFullPath
+                            ?: tx.splits.firstOrNull()?.accountFullPath ?: ""
+                    }
+                    tx.splits.size > 2 -> {
+                        "${tx.splits.size} splits"
+                    }
+                    else -> {
+                        tx.splits.firstOrNull { it.accountGuid != accountGuid }?.accountFullPath
+                            ?: tx.splits.firstOrNull()?.accountFullPath ?: ""
+                    }
+                }
+
+                RegisterRow(
+                    transaction = tx,
+                    netAmountCents = netAmountCents,
+                    runningBalanceCents = runningBalance,
+                    transferAccountDisplay = transferDisplay,
+                )
+            }
+
+            val totalBalanceCents = runningBalance
+            val totalCount = rowsAsc.size
+
+            val orderedRows = if (orderDescending) rowsAsc.reversed() else rowsAsc
+
+            val filteredRows = if (searchQuery.isNullOrBlank()) {
+                orderedRows
+            } else {
+                val query = searchQuery.trim()
+                orderedRows.filter { row ->
+                    row.transaction.description.contains(query, ignoreCase = true) ||
+                        row.transaction.num.contains(query, ignoreCase = true) ||
+                        row.transaction.splits.any { it.memo.contains(query, ignoreCase = true) }
+                }
+            }
+
+            AccountRegisterData(
+                account = account,
+                totalBalanceCents = totalBalanceCents,
+                totalTransactionCount = totalCount,
+                matchingCount = filteredRows.size,
+                rows = filteredRows,
+            )
+        }
+    }
 
     fun getAllAccountNames(): Flow<List<String>> {
         return accountsDao.getAll().map { accounts ->

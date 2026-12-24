@@ -27,13 +27,15 @@ import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ramitsuri.expensereports.ui.dashboard.DashboardScreen
 import com.ramitsuri.expensereports.ui.dashboard.DashboardViewModel
+import com.ramitsuri.expensereports.ui.register.RegisterScreen
+import com.ramitsuri.expensereports.ui.register.RegisterViewModel
 import com.ramitsuri.expensereports.ui.report.ReportScreen
 import com.ramitsuri.expensereports.ui.report.ReportViewModel
 import com.ramitsuri.expensereports.ui.transactions.TransactionsScreen
 import com.ramitsuri.expensereports.ui.transactions.TransactionsViewModel
 import expensereports.shared.generated.resources.Res
-import expensereports.shared.generated.resources.activity
 import expensereports.shared.generated.resources.overview
+import expensereports.shared.generated.resources.register
 import expensereports.shared.generated.resources.reports
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.viewmodel.koinViewModel
@@ -41,7 +43,7 @@ import org.koin.compose.viewmodel.koinViewModel
 enum class MainTab {
     OVERVIEW,
     REPORTS,
-    ACTIVITY,
+    REGISTER,
 }
 
 @Composable
@@ -50,16 +52,21 @@ fun MainScreen(
     onSettingsClick: () -> Unit,
     modifier: Modifier = Modifier,
     initialTab: MainTab = MainTab.OVERVIEW,
+    initialShowSearch: Boolean = false,
 ) {
     var currentTab by rememberSaveable { mutableStateOf(initialTab) }
+    var showSearch by rememberSaveable { mutableStateOf(initialShowSearch) }
+    var searchOpenedFromOverview by rememberSaveable { mutableStateOf(false) }
 
     val dashboardViewModel = koinViewModel<DashboardViewModel>()
     val reportViewModel = koinViewModel<ReportViewModel>()
     val transactionsViewModel = koinViewModel<TransactionsViewModel>()
+    val registerViewModel = koinViewModel<RegisterViewModel>()
 
     val dashboardState by dashboardViewModel.viewState.collectAsStateWithLifecycle()
     val reportState by reportViewModel.viewState.collectAsStateWithLifecycle()
     val transactionsState by transactionsViewModel.viewState.collectAsStateWithLifecycle()
+    val registerState by registerViewModel.viewState.collectAsStateWithLifecycle()
 
     val saveableStateHolder = rememberSaveableStateHolder()
 
@@ -69,7 +76,9 @@ fun MainScreen(
             NavigationBar {
                 NavigationBarItem(
                     selected = currentTab == MainTab.OVERVIEW,
-                    onClick = { currentTab = MainTab.OVERVIEW },
+                    onClick = {
+                        currentTab = MainTab.OVERVIEW
+                    },
                     icon = {
                         Icon(
                             imageVector =
@@ -85,7 +94,9 @@ fun MainScreen(
                 )
                 NavigationBarItem(
                     selected = currentTab == MainTab.REPORTS,
-                    onClick = { currentTab = MainTab.REPORTS },
+                    onClick = {
+                        currentTab = MainTab.REPORTS
+                    },
                     icon = {
                         Icon(
                             imageVector =
@@ -100,20 +111,24 @@ fun MainScreen(
                     label = { Text(stringResource(Res.string.reports)) },
                 )
                 NavigationBarItem(
-                    selected = currentTab == MainTab.ACTIVITY,
-                    onClick = { currentTab = MainTab.ACTIVITY },
+                    selected = currentTab == MainTab.REGISTER,
+                    onClick = {
+                        currentTab = MainTab.REGISTER
+                        showSearch = false
+                        searchOpenedFromOverview = false
+                    },
                     icon = {
                         Icon(
                             imageVector =
-                                if (currentTab == MainTab.ACTIVITY) {
+                                if (currentTab == MainTab.REGISTER) {
                                     Icons.AutoMirrored.Filled.List
                                 } else {
                                     Icons.AutoMirrored.Outlined.List
                                 },
-                            contentDescription = stringResource(Res.string.activity),
+                            contentDescription = stringResource(Res.string.register),
                         )
                     },
-                    label = { Text(stringResource(Res.string.activity)) },
+                    label = { Text(stringResource(Res.string.register)) },
                 )
             }
         },
@@ -136,7 +151,9 @@ fun MainScreen(
                             },
                             onNavigateToTransactions = { filterTag ->
                                 transactionsViewModel.filterByTag(filterTag)
-                                currentTab = MainTab.ACTIVITY
+                                searchOpenedFromOverview = true
+                                showSearch = true
+                                currentTab = MainTab.REGISTER
                             },
                             onRefresh = dashboardViewModel::onRefresh,
                             onToggleMask = dashboardViewModel::togglePrivacyMask,
@@ -154,15 +171,39 @@ fun MainScreen(
                         )
                     }
 
-                    MainTab.ACTIVITY -> {
-                        TransactionsScreen(
-                            viewState = transactionsState,
-                            windowSize = windowSize,
-                            onBack = { currentTab = MainTab.OVERVIEW },
-                            onFilterApplied = transactionsViewModel::onFilterApplied,
-                            onFromAccountTextUpdated = transactionsViewModel::onFromAccountTextUpdated,
-                            onToAccountTextUpdated = transactionsViewModel::onToAccountTextUpdated,
-                        )
+                    MainTab.REGISTER -> {
+                        if (showSearch) {
+                            TransactionsScreen(
+                                viewState = transactionsState,
+                                windowSize = windowSize,
+                                onBack = {
+                                    if (searchOpenedFromOverview) {
+                                        currentTab = MainTab.OVERVIEW
+                                        showSearch = false
+                                        searchOpenedFromOverview = false
+                                    } else {
+                                        showSearch = false
+                                    }
+                                },
+                                onFilterApplied = transactionsViewModel::onFilterApplied,
+                                onFromAccountTextUpdated = transactionsViewModel::onFromAccountTextUpdated,
+                                onToAccountTextUpdated = transactionsViewModel::onToAccountTextUpdated,
+                            )
+                        } else {
+                            RegisterScreen(
+                                viewState = registerState,
+                                onAccountSelected = registerViewModel::selectAccount,
+                                onSearchTextChanged = registerViewModel::onSearchTextChanged,
+                                onToggleSortOrder = registerViewModel::toggleSortOrder,
+                                onRefresh = registerViewModel::refresh,
+                                onSearchClick = {
+                                    searchOpenedFromOverview = false
+                                    showSearch = true
+                                },
+                                onTransactionClicked = registerViewModel::onTransactionClicked,
+                                onDismissSplitDetail = registerViewModel::onDismissSplitDetail,
+                            )
+                        }
                     }
                 }
             }

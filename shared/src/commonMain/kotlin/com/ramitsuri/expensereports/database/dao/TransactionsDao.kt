@@ -38,6 +38,10 @@ internal interface TransactionsDao {
     @Query("SELECT * FROM db_transaction ORDER BY sort_key DESC")
     fun getAllWithSplits(): Flow<List<TransactionWithSplits>>
 
+    @Transaction
+    @Query("SELECT DISTINCT t.* FROM db_transaction t INNER JOIN db_split s ON t.id = s.tx_id WHERE s.account_guid = :accountGuid ORDER BY t.sort_key ASC")
+    fun getForAccountWithSplits(accountGuid: String): Flow<List<TransactionWithSplits>>
+
     fun get(
         start: LocalDate,
         end: LocalDate,

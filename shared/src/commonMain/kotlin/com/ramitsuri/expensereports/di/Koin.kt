@@ -204,6 +204,13 @@ internal val coreModule =
         }
 
         viewModel {
+            com.ramitsuri.expensereports.ui.register.RegisterViewModel(
+                mainRepository = get<MainRepository>(),
+                settings = get<Settings>(),
+            )
+        }
+
+        viewModel {
             ReportViewModel(
                 mainRepository = get<MainRepository>(),
                 clock = get<Clock>(),

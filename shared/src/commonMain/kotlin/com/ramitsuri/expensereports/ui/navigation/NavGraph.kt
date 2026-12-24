@@ -93,7 +93,8 @@ fun NavGraph(
                 ) {
                     MainScreen(
                         windowSize = windowSize,
-                        initialTab = MainTab.ACTIVITY,
+                        initialTab = MainTab.REGISTER,
+                        initialShowSearch = true,
                         onSettingsClick = { navController.navigate(Destination.Settings) },
                     )
                 }
