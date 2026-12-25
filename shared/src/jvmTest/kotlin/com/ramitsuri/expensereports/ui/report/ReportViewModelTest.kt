@@ -1,0 +1,278 @@
+package com.ramitsuri.expensereports.ui.report
+
+import com.ramitsuri.expensereports.database.dao.AccountsDao
+import com.ramitsuri.expensereports.database.dao.CurrentBalancesDao
+import com.ramitsuri.expensereports.database.dao.ReportsDao
+import com.ramitsuri.expensereports.database.dao.TransactionsDao
+import com.ramitsuri.expensereports.model.Account
+import com.ramitsuri.expensereports.model.ClientConfig
+import com.ramitsuri.expensereports.model.CurrentBalance
+import com.ramitsuri.expensereports.model.MonthYear
+import com.ramitsuri.expensereports.model.Period
+import com.ramitsuri.expensereports.model.Report
+import com.ramitsuri.expensereports.model.ReportKind
+import com.ramitsuri.expensereports.model.ReportNames
+import com.ramitsuri.expensereports.model.RunInfo
+import com.ramitsuri.expensereports.network.UnknownErrorException
+import com.ramitsuri.expensereports.network.api.Api
+import com.ramitsuri.expensereports.network.api.TransactionChangesResponse
+import com.ramitsuri.expensereports.repository.MainRepository
+import com.ramitsuri.expensereports.settings.Settings
+import com.ramitsuri.expensereports.testutils.BaseTest
+import com.ramitsuri.expensereports.testutils.TestClock
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import kotlinx.datetime.Month
+import kotlinx.datetime.TimeZone
+import org.junit.After
+import org.junit.Before
+import org.junit.Test
+import org.koin.core.component.inject
+import java.math.BigDecimal
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class ReportViewModelTest : BaseTest() {
+    private val settings by inject<Settings>()
+    private val accountsDao by inject<AccountsDao>()
+    private val transactionsDao by inject<TransactionsDao>()
+    private val currentBalancesDao by inject<CurrentBalancesDao>()
+    private val reportsDao by inject<ReportsDao>()
+    private val clock by inject<TestClock>()
+    private val timeZone by inject<TimeZone>()
+
+    private val testDispatcher = StandardTestDispatcher()
+    private lateinit var mainRepository: MainRepository
+    private lateinit var viewModel: ReportViewModel
+
+    private val dec2025 = MonthYear(Month.DECEMBER, 2025)
+    private val jan2026 = MonthYear(Month.JANUARY, 2026)
+    private val feb2026 = MonthYear(Month.FEBRUARY, 2026)
+    private val mar2026 = MonthYear(Month.MARCH, 2026)
+
+    @Before
+    fun setUp() {
+        Dispatchers.setMain(testDispatcher)
+        clock.timeZone = timeZone
+        clock.nowLocal = "2026-03-15T12:00:00"
+        mainRepository =
+            MainRepository(
+                api = FakeApi(),
+                accountsDao = accountsDao,
+                transactionsDao = transactionsDao,
+                currentBalancesDao = currentBalancesDao,
+                reportsDao = reportsDao,
+                settings = settings,
+                clock = clock,
+                timeZone = timeZone,
+            )
+        viewModel =
+            ReportViewModel(
+                mainRepository = mainRepository,
+                clock = clock,
+                timeZone = timeZone,
+            )
+    }
+
+    @After
+    fun tearDownDispatcher() {
+        Dispatchers.resetMain()
+    }
+
+    private suspend fun insertSampleReports() {
+        reportsDao.insert(
+            listOf(
+                Report(
+                    name = ReportNames.AfterDeductionsExpenses.name,
+                    withCumulativeBalance = false,
+                    accounts =
+                        listOf(
+                            Report.Account(
+                                name = "Expenses",
+                                order = 0,
+                                monthTotals =
+                                    mapOf(
+                                        dec2025 to BigDecimal("900"),
+                                        jan2026 to BigDecimal("1000"),
+                                        feb2026 to BigDecimal("1200"),
+                                        mar2026 to BigDecimal("1500"),
+                                    ),
+                            ),
+                            Report.Account(
+                                name = "Expenses:Food",
+                                order = 1,
+                                monthTotals =
+                                    mapOf(
+                                        dec2025 to BigDecimal("400"),
+                                        jan2026 to BigDecimal("400"),
+                                        feb2026 to BigDecimal("500"),
+                                        mar2026 to BigDecimal("600"),
+                                    ),
+                            ),
+                            Report.Account(
+                                name = "Expenses:Food:Groceries",
+                                order = 2,
+                                monthTotals =
+                                    mapOf(
+                                        dec2025 to BigDecimal("300"),
+                                        jan2026 to BigDecimal("300"),
+                                        feb2026 to BigDecimal("350"),
+                                        mar2026 to BigDecimal("400"),
+                                    ),
+                            ),
+                            Report.Account(
+                                name = "Expenses:Food:Dining",
+                                order = 3,
+                                monthTotals =
+                                    mapOf(
+                                        dec2025 to BigDecimal("100"),
+                                        jan2026 to BigDecimal("100"),
+                                        feb2026 to BigDecimal("150"),
+                                        mar2026 to BigDecimal("200"),
+                                    ),
+                            ),
+                        ),
+                ),
+                Report(
+                    name = ReportNames.Assets.name,
+                    withCumulativeBalance = true,
+                    accounts =
+                        listOf(
+                            Report.Account(
+                                name = "Assets",
+                                order = 0,
+                                monthTotals =
+                                    mapOf(
+                                        feb2026 to BigDecimal("10000"),
+                                        mar2026 to BigDecimal("11500"),
+                                    ),
+                            ),
+                        ),
+                ),
+                Report(
+                    name = ReportNames.Income.name,
+                    withCumulativeBalance = false,
+                    accounts = emptyList(),
+                ),
+            ),
+        )
+    }
+
+    @Test
+    fun `drill down and breadcrumb navigation update current node and visible rows`() =
+        runTest(testDispatcher) {
+            runBlocking { insertSampleReports() }
+            backgroundScope.launch { viewModel.viewState.collect {} }
+            runCurrent()
+
+            val initial = viewModel.viewState.first { !it.isLoading }
+            assertNotNull(initial.tree)
+            assertEquals(ReportKind.Flow, initial.tree.kind)
+            assertEquals(emptyList(), initial.breadcrumbs)
+            assertEquals(listOf("Food"), initial.visibleRows.map { it.displayName })
+
+            viewModel.onDrillDown("Expenses:Food")
+            runCurrent()
+            val drilled = viewModel.viewState.first { it.breadcrumbs.size == 1 }
+            assertEquals(listOf("Expenses:Food"), drilled.breadcrumbs)
+            assertEquals("Food", drilled.currentNode?.displayName)
+            assertEquals(listOf("Groceries", "Dining"), drilled.visibleRows.map { it.displayName })
+
+            assertTrue(viewModel.onNavigateUp())
+            runCurrent()
+            val backAtRoot = viewModel.viewState.first { it.breadcrumbs.isEmpty() }
+            assertEquals("Expenses", backAtRoot.currentNode?.displayName)
+            assertFalse(viewModel.onNavigateUp())
+        }
+
+    @Test
+    fun `single month selection loads trailing history for comparison delta`() =
+        runTest(testDispatcher) {
+            runBlocking { insertSampleReports() }
+            backgroundScope.launch { viewModel.viewState.collect {} }
+            runCurrent()
+
+            viewModel.onPeriodSelected(Period.SingleMonth(mar2026))
+            runCurrent()
+
+            val state = viewModel.viewState.first { !it.isLoading && it.selectedPeriod == Period.SingleMonth(mar2026) }
+            val tree = assertNotNull(state.tree)
+            assertTrue(tree.isSingleMonth)
+            assertEquals(0, tree.root.summary.totalOrEnding.compareTo(BigDecimal("1500")))
+            // Mar (1500) - Feb (1200) = 300
+            assertEquals(0, tree.root.summary.comparisonDelta!!.compareTo(BigDecimal("300")))
+            assertEquals("vs prev mo", tree.root.summary.comparisonLabel)
+        }
+
+    @Test
+    fun `onReportSelected string matches case and space insensitively and resets breadcrumbs`() =
+        runTest(testDispatcher) {
+            runBlocking { insertSampleReports() }
+            backgroundScope.launch { viewModel.viewState.collect {} }
+            runCurrent()
+
+            viewModel.viewState.first { !it.isLoading }
+            viewModel.onDrillDown("Expenses:Food")
+            runCurrent()
+            viewModel.viewState.first { it.breadcrumbs.size == 1 }
+
+            viewModel.onReportSelected("after deduction expenses")
+            runCurrent()
+            assertEquals(ReportNames.AfterDeductionsExpenses, viewModel.viewState.value.selectedReport)
+
+            viewModel.onReportSelected("assets")
+            runCurrent()
+            val assetsState = viewModel.viewState.first { !it.isLoading && it.selectedReport == ReportNames.Assets }
+            assertEquals(ReportKind.Balance, assetsState.tree?.kind)
+            assertEquals(emptyList(), assetsState.breadcrumbs)
+        }
+
+    @Test
+    fun `empty report emits empty state without throwing`() =
+        runTest(testDispatcher) {
+            runBlocking { insertSampleReports() }
+            backgroundScope.launch { viewModel.viewState.collect {} }
+            runCurrent()
+
+            viewModel.onReportSelected(ReportNames.Income)
+            runCurrent()
+
+            val state = viewModel.viewState.first { !it.isLoading && it.selectedReport == ReportNames.Income }
+            assertTrue(state.isEmpty)
+        }
+
+    private class FakeApi : Api {
+        override suspend fun getAccounts(baseUrl: String): Result<List<Account>> = Result.success(emptyList())
+
+        override suspend fun getTransactionChanges(
+            baseUrl: String,
+            sinceSeq: Long?,
+            epoch: String?,
+        ): Result<TransactionChangesResponse> = Result.failure(UnknownErrorException())
+
+        override suspend fun getCurrentBalances(
+            baseUrl: String,
+            since: MonthYear,
+        ): Result<List<CurrentBalance>> = Result.success(emptyList())
+
+        override suspend fun getReports(
+            baseUrl: String,
+            since: MonthYear,
+        ): Result<List<Report>> = Result.success(emptyList())
+
+        override suspend fun getRunInfo(baseUrl: String): Result<RunInfo> = Result.failure(UnknownErrorException())
+
+        override suspend fun getClientConfig(baseUrl: String): Result<ClientConfig> = Result.success(ClientConfig())
+    }
+}

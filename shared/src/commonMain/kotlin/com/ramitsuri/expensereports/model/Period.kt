@@ -30,6 +30,8 @@ sealed interface Period {
 
     data object AllTime : Period
 
+    data class SingleMonth(val monthYear: MonthYear) : Period
+
     data class Custom(val start: MonthYear, val end: MonthYear) : Period
 
     fun toMonthYears(now: MonthYear): List<MonthYear> {
@@ -74,6 +76,10 @@ sealed interface Period {
                     return listOf(now)
                 }
 
+                is SingleMonth -> {
+                    return listOf(monthYear)
+                }
+
                 is Custom -> {
                     return (start..end).toList()
                 }
@@ -91,6 +97,7 @@ sealed interface Period {
                 OneYear,
                 LastThreeYears,
                 AllTime,
+                SingleMonth(MonthYear(Month.JANUARY, 2021)),
                 Custom(MonthYear(Month.JANUARY, 2021), MonthYear(Month.DECEMBER, 2021)),
             )
     }
@@ -106,6 +113,7 @@ fun Period.formatted() =
         is Period.ThisMonth -> stringResource(Res.string.period_this_month)
         is Period.PreviousMonth -> stringResource(Res.string.period_previous_month)
         is Period.PreviousYear -> stringResource(Res.string.period_previous_year)
+        is Period.SingleMonth -> monthYear.formatted()
         is Period.Custom -> {
             val start = start.formatted()
             val end = end.formatted()

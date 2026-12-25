@@ -165,9 +165,15 @@ fun MainScreen(
                     MainTab.REPORTS -> {
                         ReportScreen(
                             viewState = reportState,
-                            onBack = { currentTab = MainTab.OVERVIEW },
+                            onBack = {
+                                if (!reportViewModel.onNavigateUp()) {
+                                    currentTab = MainTab.OVERVIEW
+                                }
+                            },
                             onPeriodSelected = reportViewModel::onPeriodSelected,
                             onReportSelected = reportViewModel::onReportSelected,
+                            onDrillDown = reportViewModel::onDrillDown,
+                            onBreadcrumbClick = reportViewModel::onBreadcrumbClick,
                         )
                     }
 

@@ -51,6 +51,8 @@
     <string name="period_this_month">MTD</string>
     <string name="period_previous_month">Last month</string>
     <string name="period_previous_year">Last year</string>
+    <string name="period_specific_month">Specific month</string>
+    <string name="period_custom">Custom</string>
 
     <string name="settings_url">URL</string>
     <string name="settings_full_resync">Full Re-sync</string>
@@ -67,6 +69,19 @@
 
     <string name="report_error_title">Error</string>
     <string name="report_error_body">Unable to load report</string>
+    <string name="report_empty_title">No data for this period</string>
+    <string name="report_empty_body">Try selecting a different period or report.</string>
+    <string name="report_total">Total</string>
+    <string name="report_ending">Ending</string>
+    <string name="report_monthly_avg">Monthly Avg</string>
+    <string name="report_period_change">Change</string>
+    <string name="report_peak">Peak</string>
+    <string name="report_low">Low</string>
+    <string name="report_share_of_parent">of parent</string>
+    <string name="report_accounts_count">%1$d sub-accounts</string>
+    <string name="report_one_account_count">1 sub-account</string>
+    <string name="report_root">All</string>
+    <string name="report_select_month">Select month</string>
 
     <string name="transactions_filter_from">From: %1$s</string>
     <string name="transactions_filter_from_account">From Account</string>
