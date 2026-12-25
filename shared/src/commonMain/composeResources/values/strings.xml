@@ -82,6 +82,11 @@
     <string name="report_one_account_count">1 sub-account</string>
     <string name="report_root">All</string>
     <string name="report_select_month">Select month</string>
+    <string name="report_account_details">Account details</string>
+    <string name="report_open_in_register">Open in Register</string>
+    <string name="report_view_transactions">View Transactions</string>
+    <string name="report_tap_month_hint">Tap a month to inspect its exact value</string>
+    <string name="report_percent_of_parent">% of Parent</string>
 
     <string name="transactions_filter_from">From: %1$s</string>
     <string name="transactions_filter_from_account">From Account</string>

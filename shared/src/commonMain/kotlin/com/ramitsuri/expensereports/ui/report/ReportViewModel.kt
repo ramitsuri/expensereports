@@ -2,9 +2,12 @@ package com.ramitsuri.expensereports.ui.report
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.ramitsuri.expensereports.model.Account
 import com.ramitsuri.expensereports.model.MonthYear
 import com.ramitsuri.expensereports.model.Period
 import com.ramitsuri.expensereports.model.ReportNames
+import com.ramitsuri.expensereports.model.ReportNode
+import com.ramitsuri.expensereports.model.ReportTree
 import com.ramitsuri.expensereports.model.ReportTreeBuilder
 import com.ramitsuri.expensereports.repository.MainRepository
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -13,7 +16,10 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.datetime.DateTimeUnit
+import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
+import kotlinx.datetime.minus
 import kotlin.time.Clock
 
 class ReportViewModel(
@@ -24,6 +30,8 @@ class ReportViewModel(
     private val reportName: MutableStateFlow<ReportNames> = MutableStateFlow(ReportNames.AfterDeductionsExpenses)
     private val period: MutableStateFlow<Period> = MutableStateFlow(Period.ThisYear)
     private val breadcrumbs: MutableStateFlow<List<String>> = MutableStateFlow(emptyList())
+    private val detailPath: MutableStateFlow<String?> = MutableStateFlow(null)
+    private val focusedMonth: MutableStateFlow<MonthYear?> = MutableStateFlow(null)
 
     @OptIn(ExperimentalCoroutinesApi::class)
     val viewState =
@@ -50,8 +58,11 @@ class ReportViewModel(
                     reportName = reportName.name,
                     monthYears = queryMonths,
                 ),
+                mainRepository.getAccounts(),
                 breadcrumbs,
-            ) { report, rawBreadcrumbs ->
+                detailPath,
+                focusedMonth,
+            ) { report, accounts, rawBreadcrumbs, selectedDetailPath, currentFocusedMonth ->
                 val tree =
                     report?.let {
                         ReportTreeBuilder.build(
@@ -70,6 +81,23 @@ class ReportViewModel(
                     } else {
                         emptyList()
                     }
+                val detailNode =
+                    selectedDetailPath?.let { path ->
+                        tree?.findNode(path)
+                    }
+                val detailState =
+                    detailNode?.let { node ->
+                        ReportDetailState(
+                            node = node,
+                            focusedMonth = currentFocusedMonth,
+                            navigationTarget =
+                                resolveNavigationTarget(
+                                    node = node,
+                                    accounts = accounts,
+                                    periodMonths = selectedMonths,
+                                ),
+                        )
+                    }
 
                 ReportViewState(
                     selectedReport = reportName,
@@ -78,6 +106,7 @@ class ReportViewModel(
                     breadcrumbs = validBreadcrumbs,
                     currentNode = currentNode,
                     visibleRows = visibleRows,
+                    detailState = detailState,
                     isLoading = false,
                 )
             }
@@ -95,6 +124,8 @@ class ReportViewModel(
         if (this.reportName.value != reportName) {
             this.reportName.value = reportName
             breadcrumbs.value = emptyList()
+            detailPath.value = null
+            focusedMonth.value = null
         }
     }
 
@@ -108,6 +139,7 @@ class ReportViewModel(
 
     fun onPeriodSelected(period: Period) {
         this.period.value = period
+        focusedMonth.value = null
     }
 
     fun onDrillDown(fullPath: String) {
@@ -136,10 +168,31 @@ class ReportViewModel(
         }
     }
 
+    fun onDetailSelected(fullPath: String) {
+        val currentTree = viewState.value.tree ?: return
+        if (currentTree.findNode(fullPath) == null) return
+        focusedMonth.value = null
+        detailPath.value = fullPath
+    }
+
+    fun onDismissDetail() {
+        detailPath.value = null
+        focusedMonth.value = null
+    }
+
+    fun onToggleFocusedMonth(monthYear: MonthYear) {
+        focusedMonth.value =
+            if (focusedMonth.value == monthYear) {
+                null
+            } else {
+                monthYear
+            }
+    }
+
     private fun resolveNavigation(
-        tree: com.ramitsuri.expensereports.model.ReportTree?,
+        tree: ReportTree?,
         rawBreadcrumbs: List<String>,
-    ): Pair<List<String>, com.ramitsuri.expensereports.model.ReportNode?> {
+    ): Pair<List<String>, ReportNode?> {
         if (tree == null || !tree.hasData) {
             return emptyList<String>() to null
         }
@@ -151,5 +204,59 @@ class ReportViewModel(
             current = child
         }
         return valid to current
+    }
+
+    private fun resolveNavigationTarget(
+        node: ReportNode,
+        accounts: List<Account>,
+        periodMonths: List<MonthYear>,
+    ): ReportNavigationTarget? {
+        if (node.isVirtual || node.fullPath.isBlank()) return null
+
+        val matchingAccount =
+            accounts.firstOrNull { it.fullPath == node.fullPath }
+                ?: accounts.firstOrNull { it.fullPath.equals(node.fullPath, ignoreCase = true) }
+                ?: return null
+
+        return when (matchingAccount.accountType.uppercase()) {
+            "EXPENSE" -> {
+                val (start, end) = periodDateRange(periodMonths) ?: return null
+                ReportNavigationTarget.TransactionSearch(
+                    fromAccount = null,
+                    toAccount = matchingAccount.fullPath,
+                    startDate = start,
+                    endDate = end,
+                )
+            }
+
+            "INCOME" -> {
+                val (start, end) = periodDateRange(periodMonths) ?: return null
+                ReportNavigationTarget.TransactionSearch(
+                    fromAccount = matchingAccount.fullPath,
+                    toAccount = null,
+                    startDate = start,
+                    endDate = end,
+                )
+            }
+
+            "ASSET", "BANK", "CASH", "CREDIT", "LIABILITY", "PAYABLE", "RECEIVABLE", "STOCK", "MUTUAL" -> {
+                if (matchingAccount.isSelectable) {
+                    ReportNavigationTarget.Register(accountGuid = matchingAccount.guid)
+                } else {
+                    null
+                }
+            }
+
+            else -> null
+        }
+    }
+
+    private fun periodDateRange(periodMonths: List<MonthYear>): Pair<LocalDate, LocalDate>? {
+        val startMonth = periodMonths.minOrNull() ?: return null
+        val endMonth = periodMonths.maxOrNull() ?: return null
+        val startDate = LocalDate(year = startMonth.year, month = startMonth.month, day = 1)
+        val nextMonth = endMonth.next()
+        val endDate = LocalDate(year = nextMonth.year, month = nextMonth.month, day = 1).minus(1, DateTimeUnit.DAY)
+        return startDate to endDate
     }
 }

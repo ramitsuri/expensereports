@@ -30,6 +30,7 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
+import kotlinx.datetime.LocalDate
 import kotlinx.datetime.Month
 import kotlinx.datetime.TimeZone
 import org.junit.After
@@ -40,6 +41,7 @@ import java.math.BigDecimal
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -250,6 +252,213 @@ class ReportViewModelTest : BaseTest() {
 
             val state = viewModel.viewState.first { !it.isLoading && it.selectedReport == ReportNames.Income }
             assertTrue(state.isEmpty)
+        }
+
+    @Test
+    fun `detail selection opens node and dismiss clears it`() =
+        runTest(testDispatcher) {
+            runBlocking { insertSampleReports() }
+            backgroundScope.launch { viewModel.viewState.collect {} }
+            runCurrent()
+
+            viewModel.viewState.first { !it.isLoading }
+            viewModel.onDetailSelected("Expenses:Food:Groceries")
+            runCurrent()
+
+            val selected = viewModel.viewState.first { it.detailState != null }
+            assertEquals("Groceries", selected.detailState?.node?.displayName)
+            assertEquals("Expenses:Food:Groceries", selected.detailState?.node?.fullPath)
+            assertNull(selected.detailState?.focusedMonth)
+
+            viewModel.onDismissDetail()
+            runCurrent()
+
+            val dismissed = viewModel.viewState.first { it.detailState == null }
+            assertNull(dismissed.detailState)
+        }
+
+    @Test
+    fun `toggle focused month highlights month, toggles off, and clears on dismiss or switch`() =
+        runTest(testDispatcher) {
+            runBlocking { insertSampleReports() }
+            backgroundScope.launch { viewModel.viewState.collect {} }
+            runCurrent()
+
+            viewModel.viewState.first { !it.isLoading }
+            viewModel.onDetailSelected("Expenses:Food:Groceries")
+            runCurrent()
+            viewModel.viewState.first { it.detailState != null }
+
+            viewModel.onToggleFocusedMonth(feb2026)
+            runCurrent()
+            val focused = viewModel.viewState.first { it.detailState?.focusedMonth == feb2026 }
+            assertEquals(feb2026, focused.detailState?.focusedMonth)
+
+            // Tapping same month again clears focus
+            viewModel.onToggleFocusedMonth(feb2026)
+            runCurrent()
+            val cleared = viewModel.viewState.first { it.detailState?.focusedMonth == null }
+            assertNull(cleared.detailState?.focusedMonth)
+
+            // Focus one month, then switch to another account -> focus clears
+            viewModel.onToggleFocusedMonth(mar2026)
+            runCurrent()
+            viewModel.viewState.first { it.detailState?.focusedMonth == mar2026 }
+
+            viewModel.onDetailSelected("Expenses:Food:Dining")
+            runCurrent()
+            val switched = viewModel.viewState.first { it.detailState?.node?.displayName == "Dining" }
+            assertNull(switched.detailState?.focusedMonth)
+        }
+
+    @Test
+    fun `detail resolves navigation target for balance, flow, and virtual or unmatched accounts`() =
+        runTest(testDispatcher) {
+            runBlocking {
+                insertSampleReports()
+                reportsDao.insert(
+                    listOf(
+                        Report(
+                            name = ReportNames.Income.name,
+                            withCumulativeBalance = false,
+                            accounts =
+                                listOf(
+                                    Report.Account(
+                                        name = "Income:Salary",
+                                        order = 0,
+                                        monthTotals = mapOf(mar2026 to BigDecimal("5000")),
+                                    ),
+                                ),
+                        ),
+                        Report(
+                            name = ReportNames.NetWorth.name,
+                            withCumulativeBalance = true,
+                            accounts =
+                                listOf(
+                                    Report.Account(
+                                        name = "Net Worth",
+                                        order = 0,
+                                        monthTotals = mapOf(mar2026 to BigDecimal("25000")),
+                                    ),
+                                ),
+                        ),
+                        Report(
+                            name = ReportNames.Assets.name,
+                            withCumulativeBalance = true,
+                            accounts =
+                                listOf(
+                                    Report.Account(
+                                        name = "Assets",
+                                        order = 0,
+                                        monthTotals = mapOf(mar2026 to BigDecimal("11500")),
+                                    ),
+                                    Report.Account(
+                                        name = "Assets:Checking",
+                                        order = 1,
+                                        monthTotals = mapOf(mar2026 to BigDecimal("11500")),
+                                    ),
+                                ),
+                        ),
+                    ),
+                )
+                accountsDao.insert(
+                    listOf(
+                        Account(
+                            guid = "acc-groceries",
+                            name = "Groceries",
+                            accountType = "EXPENSE",
+                            fullPath = "Expenses:Food:Groceries",
+                            isSelectable = false,
+                        ),
+                        Account(
+                            guid = "acc-salary",
+                            name = "Salary",
+                            accountType = "INCOME",
+                            fullPath = "Income:Salary",
+                            isSelectable = false,
+                        ),
+                        Account(
+                            guid = "acc-checking",
+                            name = "Checking",
+                            accountType = "BANK",
+                            fullPath = "Assets:Checking",
+                            isSelectable = true,
+                        ),
+                        Account(
+                            guid = "acc-assets-root",
+                            name = "Assets",
+                            accountType = "ASSET",
+                            fullPath = "Assets",
+                            isSelectable = false,
+                            placeholder = true,
+                        ),
+                    ),
+                )
+            }
+            backgroundScope.launch { viewModel.viewState.collect {} }
+            runCurrent()
+
+            // Expense flow -> TransactionSearch with toAccount and selected period dates (YTD Jan-Mar 2026)
+            viewModel.viewState.first { !it.isLoading }
+            viewModel.onDetailSelected("Expenses:Food:Groceries")
+            runCurrent()
+            val expenseDetail =
+                viewModel.viewState.first {
+                    it.detailState?.node?.fullPath == "Expenses:Food:Groceries"
+                }
+            assertEquals(
+                ReportNavigationTarget.TransactionSearch(
+                    fromAccount = null,
+                    toAccount = "Expenses:Food:Groceries",
+                    startDate = LocalDate(2026, Month.JANUARY, 1),
+                    endDate = LocalDate(2026, Month.MARCH, 31),
+                ),
+                expenseDetail.detailState?.navigationTarget,
+            )
+
+            // Income flow -> TransactionSearch with fromAccount
+            viewModel.onReportSelected(ReportNames.Income)
+            runCurrent()
+            viewModel.viewState.first { !it.isLoading && it.selectedReport == ReportNames.Income }
+            viewModel.onDetailSelected("Income:Salary")
+            runCurrent()
+            val incomeDetail = viewModel.viewState.first { it.detailState?.node?.fullPath == "Income:Salary" }
+            assertEquals(
+                ReportNavigationTarget.TransactionSearch(
+                    fromAccount = "Income:Salary",
+                    toAccount = null,
+                    startDate = LocalDate(2026, Month.JANUARY, 1),
+                    endDate = LocalDate(2026, Month.MARCH, 31),
+                ),
+                incomeDetail.detailState?.navigationTarget,
+            )
+
+            // Selectable balance account -> Register
+            viewModel.onReportSelected(ReportNames.Assets)
+            runCurrent()
+            viewModel.viewState.first { !it.isLoading && it.selectedReport == ReportNames.Assets }
+            viewModel.onDetailSelected("Assets:Checking")
+            runCurrent()
+            val checkingDetail = viewModel.viewState.first { it.detailState?.node?.fullPath == "Assets:Checking" }
+            assertEquals(
+                ReportNavigationTarget.Register(accountGuid = "acc-checking"),
+                checkingDetail.detailState?.navigationTarget,
+            )
+
+            // Placeholder balance account -> null (cannot open in Register)
+            viewModel.onDetailSelected("Assets")
+            runCurrent()
+            val assetsRootDetail = viewModel.viewState.first { it.detailState?.node?.fullPath == "Assets" }
+            assertNull(assetsRootDetail.detailState?.navigationTarget)
+
+            // Consolidated Net Worth row with no synced account -> null
+            viewModel.onReportSelected(ReportNames.NetWorth)
+            runCurrent()
+            viewModel.viewState.first { !it.isLoading && it.selectedReport == ReportNames.NetWorth }
+            viewModel.onDetailSelected("Net Worth")
+            runCurrent()
+            val netWorthDetail = viewModel.viewState.first { it.detailState?.node?.fullPath == "Net Worth" }
+            assertNull(netWorthDetail.detailState?.navigationTarget)
         }
 
     private class FakeApi : Api {

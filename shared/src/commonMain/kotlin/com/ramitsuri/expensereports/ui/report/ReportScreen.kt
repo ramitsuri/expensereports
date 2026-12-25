@@ -3,6 +3,7 @@ package com.ramitsuri.expensereports.ui.report
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -28,6 +29,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.ArrowDropDown
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -38,12 +41,15 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.TopAppBarScrollBehavior
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -53,12 +59,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
@@ -80,22 +89,30 @@ import expensereports.shared.generated.resources.cancel
 import expensereports.shared.generated.resources.ok
 import expensereports.shared.generated.resources.period_custom
 import expensereports.shared.generated.resources.period_specific_month
+import expensereports.shared.generated.resources.report_account_details
 import expensereports.shared.generated.resources.report_accounts_count
 import expensereports.shared.generated.resources.report_empty_body
 import expensereports.shared.generated.resources.report_empty_title
 import expensereports.shared.generated.resources.report_ending
+import expensereports.shared.generated.resources.report_low
 import expensereports.shared.generated.resources.report_monthly_avg
 import expensereports.shared.generated.resources.report_one_account_count
+import expensereports.shared.generated.resources.report_open_in_register
 import expensereports.shared.generated.resources.report_peak
+import expensereports.shared.generated.resources.report_percent_of_parent
 import expensereports.shared.generated.resources.report_period_change
 import expensereports.shared.generated.resources.report_root
 import expensereports.shared.generated.resources.report_select_month
 import expensereports.shared.generated.resources.report_share_of_parent
+import expensereports.shared.generated.resources.report_tap_month_hint
 import expensereports.shared.generated.resources.report_total
+import expensereports.shared.generated.resources.report_view_transactions
 import expensereports.shared.generated.resources.year
 import kotlinx.datetime.Month
 import org.jetbrains.compose.resources.stringResource
 import java.math.BigDecimal
+import kotlin.math.abs
+import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -107,6 +124,9 @@ fun ReportScreen(
     onBreadcrumbClick: (Int) -> Unit,
     onBack: () -> Unit,
     onRowClick: (ReportNode) -> Unit = {},
+    onDismissDetail: () -> Unit = {},
+    onToggleFocusedMonth: (MonthYear) -> Unit = {},
+    onNavigateFromDetail: (ReportNavigationTarget) -> Unit = {},
 ) {
     Column(
         modifier =
@@ -155,6 +175,26 @@ fun ReportScreen(
                     onRowClick = onRowClick,
                 )
             }
+        }
+    }
+
+    val detailState = viewState.detailState
+    val tree = viewState.tree
+    if (detailState != null && tree != null) {
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = onDismissDetail,
+            sheetState = sheetState,
+        ) {
+            ReportDetailSheetContent(
+                detailState = detailState,
+                kind = tree.kind,
+                onToggleFocusedMonth = onToggleFocusedMonth,
+                onNavigateFromDetail = { target ->
+                    onDismissDetail()
+                    onNavigateFromDetail(target)
+                },
+            )
         }
     }
 }
@@ -209,6 +249,7 @@ private fun ReportDrillDownContent(
                         onRowClick(node)
                     }
                 },
+                onDetailClick = { onRowClick(node) },
             )
             HorizontalDivider(
                 color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
@@ -385,6 +426,7 @@ private fun ReportAccountRow(
     kind: ReportKind,
     isSingleMonth: Boolean,
     onClick: () -> Unit,
+    onDetailClick: () -> Unit,
 ) {
     val hasChildren = node.children.isNotEmpty()
     val summary = node.summary
@@ -515,11 +557,433 @@ private fun ReportAccountRow(
         }
 
         if (hasChildren) {
+            IconButton(
+                onClick = onDetailClick,
+                modifier = Modifier.size(36.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Info,
+                    contentDescription = stringResource(Res.string.report_account_details),
+                    modifier = Modifier.size(18.dp),
+                    tint = MaterialTheme.colorScheme.primary,
+                )
+            }
             Icon(
                 imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
                 contentDescription = null,
                 modifier = Modifier.size(20.dp),
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@Composable
+private fun ReportDetailSheetContent(
+    detailState: ReportDetailState,
+    kind: ReportKind,
+    onToggleFocusedMonth: (MonthYear) -> Unit,
+    onNavigateFromDetail: (ReportNavigationTarget) -> Unit,
+) {
+    val node = detailState.node
+    val summary = node.summary
+    val focusedPoint =
+        detailState.focusedMonth?.let { month ->
+            node.series.firstOrNull { it.monthYear == month }
+        }
+
+    Column(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                text = node.displayName,
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.SemiBold,
+            )
+            if (node.fullPath.isNotBlank()) {
+                Text(
+                    text = node.fullPath,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+
+        // Focused month readout or hint
+        if (node.series.isNotEmpty()) {
+            Surface(
+                color =
+                    if (focusedPoint != null) {
+                        MaterialTheme.colorScheme.primaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.surfaceContainerLow
+                    },
+                shape = RoundedCornerShape(8.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Row(
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (focusedPoint != null) {
+                        Text(
+                            text = focusedPoint.monthYear.formatted(),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        )
+                        Text(
+                            text = focusedPoint.value.format(),
+                            style =
+                                MaterialTheme.typography.titleMedium.copy(
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontFeatureSettings = "tnum",
+                                ),
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        )
+                    } else {
+                        Text(
+                            text = stringResource(Res.string.report_tap_month_hint),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+
+            if (kind == ReportKind.Flow) {
+                InteractiveBarChart(
+                    points = node.series,
+                    focusedMonth = detailState.focusedMonth,
+                    onMonthTapped = onToggleFocusedMonth,
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .height(180.dp),
+                )
+            } else {
+                InteractiveLineAreaChart(
+                    points = node.series,
+                    focusedMonth = detailState.focusedMonth,
+                    onMonthTapped = onToggleFocusedMonth,
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .height(180.dp),
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    text = node.series.first().monthYear.formatted(),
+                    style =
+                        MaterialTheme.typography.labelSmall.copy(
+                            fontFeatureSettings = "tnum",
+                        ),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (node.series.size > 1) {
+                    Text(
+                        text = node.series.last().monthYear.formatted(),
+                        style =
+                            MaterialTheme.typography.labelSmall.copy(
+                                fontFeatureSettings = "tnum",
+                            ),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+
+        // Summary KPI grid
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                DetailKpiCard(
+                    label =
+                        stringResource(
+                            if (kind == ReportKind.Flow) Res.string.report_total else Res.string.report_ending,
+                        ),
+                    value = summary.totalOrEnding.format(),
+                    modifier = Modifier.weight(1f),
+                )
+                if (kind == ReportKind.Flow) {
+                    DetailKpiCard(
+                        label = stringResource(Res.string.report_monthly_avg),
+                        value = summary.monthlyAvg?.format() ?: "-",
+                        modifier = Modifier.weight(1f),
+                    )
+                } else {
+                    DetailKpiCard(
+                        label = stringResource(Res.string.report_period_change),
+                        value = summary.periodChange?.let { formatSigned(it) } ?: "-",
+                        valueColor =
+                            summary.periodChange?.let { deltaColor(it, kind) }
+                                ?: MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                DetailKpiCard(
+                    label = stringResource(Res.string.report_peak),
+                    value = summary.peakPoint?.value?.format() ?: "-",
+                    subValue = summary.peakPoint?.monthYear?.formatted(),
+                    modifier = Modifier.weight(1f),
+                )
+                DetailKpiCard(
+                    label = stringResource(Res.string.report_low),
+                    value = summary.lowPoint?.value?.format() ?: "-",
+                    subValue = summary.lowPoint?.monthYear?.formatted(),
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            if (summary.shareOfParent != null) {
+                DetailKpiCard(
+                    label = stringResource(Res.string.report_percent_of_parent),
+                    value = summary.shareOfParent.formatPercent(),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        }
+
+        val navigationTarget = detailState.navigationTarget
+        if (navigationTarget != null) {
+            Button(
+                onClick = { onNavigateFromDetail(navigationTarget) },
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(
+                    text =
+                        stringResource(
+                            when (navigationTarget) {
+                                is ReportNavigationTarget.Register -> Res.string.report_open_in_register
+                                is ReportNavigationTarget.TransactionSearch -> Res.string.report_view_transactions
+                            },
+                        ),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun DetailKpiCard(
+    label: String,
+    value: String,
+    modifier: Modifier = Modifier,
+    subValue: String? = null,
+    valueColor: Color = MaterialTheme.colorScheme.onSurface,
+) {
+    Card(
+        modifier = modifier,
+        colors =
+            CardDefaults.cardColors(
+                containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+            ),
+    ) {
+        Column(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(
+                text = value,
+                style =
+                    MaterialTheme.typography.titleMedium.copy(
+                        fontWeight = FontWeight.SemiBold,
+                        fontFeatureSettings = "tnum",
+                    ),
+                color = valueColor,
+            )
+            if (subValue != null) {
+                Text(
+                    text = subValue,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun InteractiveBarChart(
+    points: List<MonthPoint>,
+    focusedMonth: MonthYear?,
+    onMonthTapped: (MonthYear) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val primaryColor = MaterialTheme.colorScheme.primary
+    val dimmedColor = primaryColor.copy(alpha = 0.28f)
+    val baselineColor = MaterialTheme.colorScheme.outlineVariant
+
+    Canvas(
+        modifier =
+            modifier.pointerInput(points) {
+                detectTapGestures { offset ->
+                    if (points.isEmpty()) return@detectTapGestures
+                    val slotWidth = size.width.toFloat() / points.size
+                    val index = (offset.x / slotWidth).toInt().coerceIn(0, points.lastIndex)
+                    onMonthTapped(points[index].monthYear)
+                }
+            },
+    ) {
+        if (points.isEmpty()) return@Canvas
+        val values = points.map { it.value.toFloat() }
+        val maxVal = maxOf(values.max(), 0f)
+        val minVal = minOf(values.min(), 0f)
+        val range = (maxVal - minVal).takeIf { it > 0f } ?: 1f
+        val topPadding = 8.dp.toPx()
+        val bottomPadding = 8.dp.toPx()
+        val usableHeight = (size.height - topPadding - bottomPadding).coerceAtLeast(1f)
+        val zeroY = topPadding + (maxVal / range) * usableHeight
+
+        drawLine(
+            color = baselineColor,
+            start = Offset(0f, zeroY),
+            end = Offset(size.width, zeroY),
+            strokeWidth = 1.dp.toPx(),
+        )
+
+        val slotWidth = size.width / points.size
+        val barWidth = (slotWidth * 0.68f).coerceIn(4.dp.toPx(), 32.dp.toPx())
+        val cornerRadius = CornerRadius(3.dp.toPx(), 3.dp.toPx())
+
+        points.forEachIndexed { index, point ->
+            val value = point.value.toFloat()
+            val barColor =
+                if (focusedMonth == null || focusedMonth == point.monthYear) {
+                    primaryColor
+                } else {
+                    dimmedColor
+                }
+            val barHeight = (abs(value) / range) * usableHeight
+            val left = index * slotWidth + (slotWidth - barWidth) / 2f
+            val top = if (value >= 0f) zeroY - barHeight else zeroY
+            drawRoundRect(
+                color = barColor,
+                topLeft = Offset(left, top),
+                size = Size(barWidth, barHeight.coerceAtLeast(2.dp.toPx())),
+                cornerRadius = cornerRadius,
+            )
+        }
+    }
+}
+
+@Composable
+private fun InteractiveLineAreaChart(
+    points: List<MonthPoint>,
+    focusedMonth: MonthYear?,
+    onMonthTapped: (MonthYear) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val primaryColor = MaterialTheme.colorScheme.primary
+    val areaColor = primaryColor.copy(alpha = 0.16f)
+    val guideColor = MaterialTheme.colorScheme.outlineVariant
+
+    Canvas(
+        modifier =
+            modifier.pointerInput(points) {
+                detectTapGestures { offset ->
+                    if (points.isEmpty()) return@detectTapGestures
+                    val index =
+                        if (points.size == 1) {
+                            0
+                        } else {
+                            val stepX = size.width.toFloat() / (points.size - 1)
+                            (offset.x / stepX).roundToInt().coerceIn(0, points.lastIndex)
+                        }
+                    onMonthTapped(points[index].monthYear)
+                }
+            },
+    ) {
+        if (points.isEmpty()) return@Canvas
+        val values = points.map { it.value.toFloat() }
+        val minVal = values.min()
+        val maxVal = values.max()
+        val range = maxVal - minVal
+        val topPadding = 12.dp.toPx()
+        val bottomPadding = 12.dp.toPx()
+        val usableHeight = (size.height - topPadding - bottomPadding).coerceAtLeast(1f)
+        val stepX = if (points.size == 1) 0f else size.width / (points.size - 1)
+
+        val coords =
+            points.mapIndexed { index, point ->
+                val x = if (points.size == 1) size.width / 2f else index * stepX
+                val normalizedY = if (range == 0f) 0.5f else 1f - ((point.value.toFloat() - minVal) / range)
+                val y = topPadding + normalizedY * usableHeight
+                Offset(x, y)
+            }
+
+        if (coords.size >= 2) {
+            val linePath = Path()
+            val areaPath = Path()
+            coords.forEachIndexed { index, pt ->
+                if (index == 0) {
+                    linePath.moveTo(pt.x, pt.y)
+                    areaPath.moveTo(pt.x, size.height)
+                    areaPath.lineTo(pt.x, pt.y)
+                } else {
+                    linePath.lineTo(pt.x, pt.y)
+                    areaPath.lineTo(pt.x, pt.y)
+                }
+            }
+            areaPath.lineTo(coords.last().x, size.height)
+            areaPath.close()
+
+            drawPath(path = areaPath, color = areaColor)
+            drawPath(
+                path = linePath,
+                color = primaryColor,
+                style =
+                    Stroke(
+                        width = 2.dp.toPx(),
+                        cap = StrokeCap.Round,
+                        join = StrokeJoin.Round,
+                    ),
+            )
+        }
+
+        points.forEachIndexed { index, point ->
+            val pt = coords[index]
+            val isFocused = focusedMonth == point.monthYear
+            if (isFocused) {
+                drawLine(
+                    color = guideColor,
+                    start = Offset(pt.x, 0f),
+                    end = Offset(pt.x, size.height),
+                    strokeWidth = 1.dp.toPx(),
+                )
+            }
+            drawCircle(
+                color = primaryColor,
+                radius = if (isFocused) 5.5.dp.toPx() else 3.dp.toPx(),
+                center = pt,
             )
         }
     }

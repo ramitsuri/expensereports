@@ -29,6 +29,7 @@ import com.ramitsuri.expensereports.ui.dashboard.DashboardScreen
 import com.ramitsuri.expensereports.ui.dashboard.DashboardViewModel
 import com.ramitsuri.expensereports.ui.register.RegisterScreen
 import com.ramitsuri.expensereports.ui.register.RegisterViewModel
+import com.ramitsuri.expensereports.ui.report.ReportNavigationTarget
 import com.ramitsuri.expensereports.ui.report.ReportScreen
 import com.ramitsuri.expensereports.ui.report.ReportViewModel
 import com.ramitsuri.expensereports.ui.transactions.TransactionsScreen
@@ -57,6 +58,7 @@ fun MainScreen(
     var currentTab by rememberSaveable { mutableStateOf(initialTab) }
     var showSearch by rememberSaveable { mutableStateOf(initialShowSearch) }
     var searchOpenedFromOverview by rememberSaveable { mutableStateOf(false) }
+    var searchOpenedFromReports by rememberSaveable { mutableStateOf(false) }
 
     val dashboardViewModel = koinViewModel<DashboardViewModel>()
     val reportViewModel = koinViewModel<ReportViewModel>()
@@ -116,6 +118,7 @@ fun MainScreen(
                         currentTab = MainTab.REGISTER
                         showSearch = false
                         searchOpenedFromOverview = false
+                        searchOpenedFromReports = false
                     },
                     icon = {
                         Icon(
@@ -152,6 +155,7 @@ fun MainScreen(
                             onNavigateToTransactions = { filterTag ->
                                 transactionsViewModel.filterByTag(filterTag)
                                 searchOpenedFromOverview = true
+                                searchOpenedFromReports = false
                                 showSearch = true
                                 currentTab = MainTab.REGISTER
                             },
@@ -174,6 +178,36 @@ fun MainScreen(
                             onReportSelected = reportViewModel::onReportSelected,
                             onDrillDown = reportViewModel::onDrillDown,
                             onBreadcrumbClick = reportViewModel::onBreadcrumbClick,
+                            onRowClick = { node -> reportViewModel.onDetailSelected(node.fullPath) },
+                            onDismissDetail = reportViewModel::onDismissDetail,
+                            onToggleFocusedMonth = reportViewModel::onToggleFocusedMonth,
+                            onNavigateFromDetail = { target ->
+                                when (target) {
+                                    is ReportNavigationTarget.Register -> {
+                                        registerViewModel.selectAccount(target.accountGuid)
+                                        searchOpenedFromOverview = false
+                                        searchOpenedFromReports = false
+                                        showSearch = false
+                                        currentTab = MainTab.REGISTER
+                                    }
+
+                                    is ReportNavigationTarget.TransactionSearch -> {
+                                        transactionsViewModel.onFilterApplied(
+                                            description = "",
+                                            startDate = target.startDate,
+                                            endDate = target.endDate,
+                                            fromAccount = target.fromAccount,
+                                            toAccount = target.toAccount,
+                                            minAmount = null,
+                                            maxAmount = null,
+                                        )
+                                        searchOpenedFromOverview = false
+                                        searchOpenedFromReports = true
+                                        showSearch = true
+                                        currentTab = MainTab.REGISTER
+                                    }
+                                }
+                            },
                         )
                     }
 
@@ -183,12 +217,22 @@ fun MainScreen(
                                 viewState = transactionsState,
                                 windowSize = windowSize,
                                 onBack = {
-                                    if (searchOpenedFromOverview) {
-                                        currentTab = MainTab.OVERVIEW
-                                        showSearch = false
-                                        searchOpenedFromOverview = false
-                                    } else {
-                                        showSearch = false
+                                    when {
+                                        searchOpenedFromOverview -> {
+                                            currentTab = MainTab.OVERVIEW
+                                            showSearch = false
+                                            searchOpenedFromOverview = false
+                                        }
+
+                                        searchOpenedFromReports -> {
+                                            currentTab = MainTab.REPORTS
+                                            showSearch = false
+                                            searchOpenedFromReports = false
+                                        }
+
+                                        else -> {
+                                            showSearch = false
+                                        }
                                     }
                                 },
                                 onFilterApplied = transactionsViewModel::onFilterApplied,
@@ -197,6 +241,8 @@ fun MainScreen(
                                 onAccountClick = { accountGuid ->
                                     registerViewModel.selectAccount(accountGuid)
                                     showSearch = false
+                                    searchOpenedFromOverview = false
+                                    searchOpenedFromReports = false
                                 },
                             )
                         } else {
@@ -208,6 +254,7 @@ fun MainScreen(
                                 onRefresh = registerViewModel::refresh,
                                 onSearchClick = {
                                     searchOpenedFromOverview = false
+                                    searchOpenedFromReports = false
                                     showSearch = true
                                 },
                                 onTransactionClicked = registerViewModel::onTransactionClicked,
