@@ -193,6 +193,16 @@ class ReportTreeBuilderTest {
                                     mar2026 to BigDecimal("450"),
                                 ),
                         ),
+                        // Missing Feb and Dec, only Jan (300) present
+                        Report.Account(
+                            name = "Expenses:Gifts",
+                            order = 2,
+                            monthTotals =
+                                mapOf(
+                                    jan2026 to BigDecimal("300"),
+                                    mar2026 to BigDecimal("400"),
+                                ),
+                        ),
                     ),
             )
 
@@ -204,10 +214,13 @@ class ReportTreeBuilderTest {
         assertEquals(0, root.summary.comparisonDelta!!.compareTo(BigDecimal("150")))
         assertEquals("vs prev mo", root.summary.comparisonLabel)
 
-        val travel = root.children.single()
-        // Wait: mar2026 is 450, prev1 (feb) missing, trailing (jan=400, dec=200) avg = 300 -> delta = +150
+        val travel = root.children.first { it.displayName == "Travel" }
         assertEquals(0, travel.summary.comparisonDelta!!.compareTo(BigDecimal("150")))
-        assertEquals("vs 3m avg", travel.summary.comparisonLabel)
+        assertEquals("vs 2m avg", travel.summary.comparisonLabel)
+
+        val gifts = root.children.first { it.displayName == "Gifts" }
+        assertEquals(0, gifts.summary.comparisonDelta!!.compareTo(BigDecimal("100")))
+        assertEquals("vs prev mo", gifts.summary.comparisonLabel)
     }
 
     @Test

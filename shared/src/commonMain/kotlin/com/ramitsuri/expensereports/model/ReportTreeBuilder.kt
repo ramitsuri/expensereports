@@ -120,18 +120,9 @@ object ReportTreeBuilder {
                 ?: accounts.firstOrNull { it.order == 2 }
                 ?: accounts.firstOrNull { it.name.contains("Expense", ignoreCase = true) }
 
-        val totalIncome =
-            months.fold(BigDecimal.ZERO) { acc, m ->
-                acc + (incomeAcc?.monthTotals?.get(m) ?: BigDecimal.ZERO)
-            }
-        val totalTaxes =
-            months.fold(BigDecimal.ZERO) { acc, m ->
-                acc + (taxAcc?.monthTotals?.get(m) ?: BigDecimal.ZERO)
-            }
-        val totalExpenses =
-            months.fold(BigDecimal.ZERO) { acc, m ->
-                acc + (expenseAcc?.monthTotals?.get(m) ?: BigDecimal.ZERO)
-            }
+        val totalIncome = sumAccountMonths(incomeAcc, months)
+        val totalTaxes = sumAccountMonths(taxAcc, months)
+        val totalExpenses = sumAccountMonths(expenseAcc, months)
         val afterTaxIncome = totalIncome - totalTaxes
         val netSaved = afterTaxIncome - totalExpenses
         val savingsRatePercent = computeSavingsRatePercent(afterTaxIncome, netSaved)
@@ -156,6 +147,14 @@ object ReportTreeBuilder {
             monthlySeries = monthlySeries,
         )
     }
+
+    private fun sumAccountMonths(
+        account: Report.Account?,
+        months: List<MonthYear>,
+    ): BigDecimal =
+        months.fold(BigDecimal.ZERO) { acc, m ->
+            acc + (account?.monthTotals?.get(m) ?: BigDecimal.ZERO)
+        }
 
     private fun computeSavingsRatePercent(
         afterTaxIncome: BigDecimal,
@@ -290,7 +289,13 @@ object ReportTreeBuilder {
                 trailingValues
                     .fold(BigDecimal.ZERO) { acc, v -> acc + v }
                     .divideForCalculation(BigDecimal(trailingValues.size))
-            return (currentValue - avg) to "vs 3m avg"
+            val label =
+                if (trailingValues.size == 1) {
+                    "vs prev mo"
+                } else {
+                    "vs ${trailingValues.size}m avg"
+                }
+            return (currentValue - avg) to label
         }
 
         return null to null

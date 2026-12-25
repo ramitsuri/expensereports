@@ -47,6 +47,12 @@ enum class MainTab {
     REGISTER,
 }
 
+private enum class SearchOrigin {
+    None,
+    Overview,
+    Reports,
+}
+
 @Composable
 fun MainScreen(
     windowSize: WindowSizeClass,
@@ -57,8 +63,7 @@ fun MainScreen(
 ) {
     var currentTab by rememberSaveable { mutableStateOf(initialTab) }
     var showSearch by rememberSaveable { mutableStateOf(initialShowSearch) }
-    var searchOpenedFromOverview by rememberSaveable { mutableStateOf(false) }
-    var searchOpenedFromReports by rememberSaveable { mutableStateOf(false) }
+    var searchOrigin by rememberSaveable { mutableStateOf(SearchOrigin.None) }
 
     val dashboardViewModel = koinViewModel<DashboardViewModel>()
     val reportViewModel = koinViewModel<ReportViewModel>()
@@ -117,8 +122,7 @@ fun MainScreen(
                     onClick = {
                         currentTab = MainTab.REGISTER
                         showSearch = false
-                        searchOpenedFromOverview = false
-                        searchOpenedFromReports = false
+                        searchOrigin = SearchOrigin.None
                     },
                     icon = {
                         Icon(
@@ -154,8 +158,7 @@ fun MainScreen(
                             },
                             onNavigateToTransactions = { filterTag ->
                                 transactionsViewModel.filterByTag(filterTag)
-                                searchOpenedFromOverview = true
-                                searchOpenedFromReports = false
+                                searchOrigin = SearchOrigin.Overview
                                 showSearch = true
                                 currentTab = MainTab.REGISTER
                             },
@@ -185,8 +188,7 @@ fun MainScreen(
                                 when (target) {
                                     is ReportNavigationTarget.Register -> {
                                         registerViewModel.selectAccount(target.accountGuid)
-                                        searchOpenedFromOverview = false
-                                        searchOpenedFromReports = false
+                                        searchOrigin = SearchOrigin.None
                                         showSearch = false
                                         currentTab = MainTab.REGISTER
                                     }
@@ -201,8 +203,7 @@ fun MainScreen(
                                             minAmount = null,
                                             maxAmount = null,
                                         )
-                                        searchOpenedFromOverview = false
-                                        searchOpenedFromReports = true
+                                        searchOrigin = SearchOrigin.Reports
                                         showSearch = true
                                         currentTab = MainTab.REGISTER
                                     }
@@ -217,20 +218,20 @@ fun MainScreen(
                                 viewState = transactionsState,
                                 windowSize = windowSize,
                                 onBack = {
-                                    when {
-                                        searchOpenedFromOverview -> {
+                                    when (searchOrigin) {
+                                        SearchOrigin.Overview -> {
                                             currentTab = MainTab.OVERVIEW
                                             showSearch = false
-                                            searchOpenedFromOverview = false
+                                            searchOrigin = SearchOrigin.None
                                         }
 
-                                        searchOpenedFromReports -> {
+                                        SearchOrigin.Reports -> {
                                             currentTab = MainTab.REPORTS
                                             showSearch = false
-                                            searchOpenedFromReports = false
+                                            searchOrigin = SearchOrigin.None
                                         }
 
-                                        else -> {
+                                        SearchOrigin.None -> {
                                             showSearch = false
                                         }
                                     }
@@ -241,8 +242,7 @@ fun MainScreen(
                                 onAccountClick = { accountGuid ->
                                     registerViewModel.selectAccount(accountGuid)
                                     showSearch = false
-                                    searchOpenedFromOverview = false
-                                    searchOpenedFromReports = false
+                                    searchOrigin = SearchOrigin.None
                                 },
                             )
                         } else {
@@ -253,8 +253,7 @@ fun MainScreen(
                                 onToggleSortOrder = registerViewModel::toggleSortOrder,
                                 onRefresh = registerViewModel::refresh,
                                 onSearchClick = {
-                                    searchOpenedFromOverview = false
-                                    searchOpenedFromReports = false
+                                    searchOrigin = SearchOrigin.None
                                     showSearch = true
                                 },
                                 onTransactionClicked = registerViewModel::onTransactionClicked,

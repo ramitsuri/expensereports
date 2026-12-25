@@ -86,6 +86,7 @@
     <string name="report_open_in_register">Open in Register</string>
     <string name="report_view_transactions">View Transactions</string>
     <string name="report_tap_month_hint">Tap a month to inspect its exact value</string>
+    <string name="report_clear_focus">Clear</string>
     <string name="report_percent_of_parent">% of Parent</string>
     <string name="report_net_saved">Net Saved</string>
     <string name="report_net_change">Net Change</string>

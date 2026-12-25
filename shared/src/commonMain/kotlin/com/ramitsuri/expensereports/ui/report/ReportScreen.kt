@@ -95,6 +95,7 @@ import expensereports.shared.generated.resources.period_custom
 import expensereports.shared.generated.resources.period_specific_month
 import expensereports.shared.generated.resources.report_account_details
 import expensereports.shared.generated.resources.report_accounts_count
+import expensereports.shared.generated.resources.report_clear_focus
 import expensereports.shared.generated.resources.report_empty_body
 import expensereports.shared.generated.resources.report_empty_title
 import expensereports.shared.generated.resources.report_ending
@@ -395,48 +396,10 @@ private fun NetWorthFocusedContent(
         if (node.series.isNotEmpty()) {
             item(key = "net_worth_chart") {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Surface(
-                        color =
-                            if (focusedPoint != null) {
-                                MaterialTheme.colorScheme.primaryContainer
-                            } else {
-                                MaterialTheme.colorScheme.surfaceContainerLow
-                            },
-                        shape = RoundedCornerShape(8.dp),
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Row(
-                            modifier =
-                                Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            if (focusedPoint != null) {
-                                Text(
-                                    text = focusedPoint.monthYear.formatted(),
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                )
-                                Text(
-                                    text = focusedPoint.value.format(),
-                                    style =
-                                        MaterialTheme.typography.titleMedium.copy(
-                                            fontWeight = FontWeight.SemiBold,
-                                            fontFeatureSettings = "tnum",
-                                        ),
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                )
-                            } else {
-                                Text(
-                                    text = stringResource(Res.string.report_tap_month_hint),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                        }
-                    }
+                    FocusedMonthReadout(
+                        focusedPoint = focusedPoint,
+                        onClear = onToggleFocusedMonth,
+                    )
 
                     InteractiveLineAreaChart(
                         points = node.series,
@@ -856,48 +819,10 @@ private fun ReportDetailSheetContent(
 
         // Focused month readout or hint
         if (node.series.isNotEmpty()) {
-            Surface(
-                color =
-                    if (focusedPoint != null) {
-                        MaterialTheme.colorScheme.primaryContainer
-                    } else {
-                        MaterialTheme.colorScheme.surfaceContainerLow
-                    },
-                shape = RoundedCornerShape(8.dp),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Row(
-                    modifier =
-                        Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    if (focusedPoint != null) {
-                        Text(
-                            text = focusedPoint.monthYear.formatted(),
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer,
-                        )
-                        Text(
-                            text = focusedPoint.value.format(),
-                            style =
-                                MaterialTheme.typography.titleMedium.copy(
-                                    fontWeight = FontWeight.SemiBold,
-                                    fontFeatureSettings = "tnum",
-                                ),
-                            color = MaterialTheme.colorScheme.onPrimaryContainer,
-                        )
-                    } else {
-                        Text(
-                            text = stringResource(Res.string.report_tap_month_hint),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-            }
+            FocusedMonthReadout(
+                focusedPoint = focusedPoint,
+                onClear = onToggleFocusedMonth,
+            )
 
             if (kind == ReportKind.Flow) {
                 InteractiveBarChart(
@@ -1017,6 +942,70 @@ private fun ReportDetailSheetContent(
                                 is ReportNavigationTarget.TransactionSearch -> Res.string.report_view_transactions
                             },
                         ),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun FocusedMonthReadout(
+    focusedPoint: MonthPoint?,
+    onClear: (MonthYear) -> Unit,
+) {
+    Surface(
+        color =
+            if (focusedPoint != null) {
+                MaterialTheme.colorScheme.primaryContainer
+            } else {
+                MaterialTheme.colorScheme.surfaceContainerLow
+            },
+        shape = RoundedCornerShape(8.dp),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (focusedPoint != null) {
+                Text(
+                    text = focusedPoint.monthYear.formatted(),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = focusedPoint.value.format(),
+                        style =
+                            MaterialTheme.typography.titleMedium.copy(
+                                fontWeight = FontWeight.SemiBold,
+                                fontFeatureSettings = "tnum",
+                            ),
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    )
+                    TextButton(
+                        onClick = { onClear(focusedPoint.monthYear) },
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                        modifier = Modifier.height(28.dp),
+                    ) {
+                        Text(
+                            text = stringResource(Res.string.report_clear_focus),
+                            style = MaterialTheme.typography.labelMedium,
+                        )
+                    }
+                }
+            } else {
+                Text(
+                    text = stringResource(Res.string.report_tap_month_hint),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
         }
