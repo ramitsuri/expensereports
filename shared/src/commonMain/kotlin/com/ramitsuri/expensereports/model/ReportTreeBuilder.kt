@@ -82,6 +82,16 @@ object ReportTreeBuilder {
                 )
             }
 
+        val savingsRateSummary =
+            if (report.name.equals(ReportNames.SavingsRate.name, ignoreCase = true)) {
+                buildSavingsRateSummary(
+                    accounts = report.accounts,
+                    months = availableMonthsInReport,
+                )
+            } else {
+                null
+            }
+
         return ReportTree(
             name = report.name,
             kind = kind,
@@ -89,8 +99,73 @@ object ReportTreeBuilder {
             isSingleMonth = isSingleMonth,
             root = rootNode,
             hasData = true,
+            savingsRateSummary = savingsRateSummary,
         )
     }
+
+    private fun buildSavingsRateSummary(
+        accounts: List<Report.Account>,
+        months: List<MonthYear>,
+    ): SavingsRateSummary {
+        val incomeAcc =
+            accounts.firstOrNull { it.name.equals("Income", ignoreCase = true) }
+                ?: accounts.firstOrNull { it.order == 0 }
+                ?: accounts.firstOrNull { it.name.contains("Income", ignoreCase = true) }
+        val taxAcc =
+            accounts.firstOrNull { it.name.equals("Taxes", ignoreCase = true) }
+                ?: accounts.firstOrNull { it.order == 1 }
+                ?: accounts.firstOrNull { it.name.contains("Tax", ignoreCase = true) }
+        val expenseAcc =
+            accounts.firstOrNull { it.name.equals("Expenses", ignoreCase = true) }
+                ?: accounts.firstOrNull { it.order == 2 }
+                ?: accounts.firstOrNull { it.name.contains("Expense", ignoreCase = true) }
+
+        val totalIncome =
+            months.fold(BigDecimal.ZERO) { acc, m ->
+                acc + (incomeAcc?.monthTotals?.get(m) ?: BigDecimal.ZERO)
+            }
+        val totalTaxes =
+            months.fold(BigDecimal.ZERO) { acc, m ->
+                acc + (taxAcc?.monthTotals?.get(m) ?: BigDecimal.ZERO)
+            }
+        val totalExpenses =
+            months.fold(BigDecimal.ZERO) { acc, m ->
+                acc + (expenseAcc?.monthTotals?.get(m) ?: BigDecimal.ZERO)
+            }
+        val afterTaxIncome = totalIncome - totalTaxes
+        val netSaved = afterTaxIncome - totalExpenses
+        val savingsRatePercent = computeSavingsRatePercent(afterTaxIncome, netSaved)
+
+        val monthlySeries =
+            months.map { month ->
+                val inc = incomeAcc?.monthTotals?.get(month) ?: BigDecimal.ZERO
+                val tax = taxAcc?.monthTotals?.get(month) ?: BigDecimal.ZERO
+                val exp = expenseAcc?.monthTotals?.get(month) ?: BigDecimal.ZERO
+                val afterTax = inc - tax
+                val saved = afterTax - exp
+                MonthPoint(
+                    monthYear = month,
+                    value = computeSavingsRatePercent(afterTax, saved),
+                )
+            }
+
+        return SavingsRateSummary(
+            afterTaxIncome = afterTaxIncome,
+            netSaved = netSaved,
+            savingsRatePercent = savingsRatePercent,
+            monthlySeries = monthlySeries,
+        )
+    }
+
+    private fun computeSavingsRatePercent(
+        afterTaxIncome: BigDecimal,
+        netSaved: BigDecimal,
+    ): BigDecimal =
+        if (afterTaxIncome.compareTo(BigDecimal.ZERO) == 0) {
+            BigDecimal.ZERO
+        } else {
+            netSaved.divideForCalculation(afterTaxIncome).multiply(ONE_HUNDRED)
+        }
 
     private fun buildNode(
         account: Report.Account,
@@ -259,6 +334,8 @@ object ReportTreeBuilder {
                 ),
             hasData = false,
         )
+
+    private val ONE_HUNDRED = BigDecimal(100)
 
     private val siblingComparator =
         compareByDescending<ReportNode> { it.summary.totalOrEnding.abs() }

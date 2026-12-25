@@ -290,4 +290,203 @@ class ReportTreeBuilderTest {
         val emptyTree = ReportTreeBuilder.build(emptyReport, listOf(jan2026))
         assertEquals(false, emptyTree.hasData)
     }
+
+    @Test
+    fun `savings rate computes derived summary and monthly series over multi-month period`() {
+        val report =
+            Report(
+                name = ReportNames.SavingsRate.name,
+                withCumulativeBalance = false,
+                accounts =
+                    listOf(
+                        Report.Account(
+                            name = "Income",
+                            order = 0,
+                            monthTotals =
+                                mapOf(
+                                    jan2026 to BigDecimal("10000"),
+                                    feb2026 to BigDecimal("12000"),
+                                ),
+                        ),
+                        Report.Account(
+                            name = "Taxes",
+                            order = 1,
+                            monthTotals =
+                                mapOf(
+                                    jan2026 to BigDecimal("2000"),
+                                    feb2026 to BigDecimal("2000"),
+                                ),
+                        ),
+                        Report.Account(
+                            name = "Expenses",
+                            order = 2,
+                            monthTotals =
+                                mapOf(
+                                    jan2026 to BigDecimal("6000"),
+                                    feb2026 to BigDecimal("5000"),
+                                ),
+                        ),
+                    ),
+            )
+
+        val tree = ReportTreeBuilder.build(report = report, periodMonths = listOf(jan2026, feb2026))
+        val summary = assertNotNull(tree.savingsRateSummary)
+
+        // Total income = 22000, taxes = 4000 -> afterTax = 18000, expenses = 11000 -> netSaved = 7000
+        // savingsRatePercent = (7000 / 18000) * 100 = 38.8888...
+        assertEquals(0, summary.afterTaxIncome.compareTo(BigDecimal("18000")))
+        assertEquals(0, summary.netSaved.compareTo(BigDecimal("7000")))
+        assertEquals(
+            0,
+            summary.savingsRatePercent
+                .setScale(2, java.math.RoundingMode.HALF_EVEN)
+                .compareTo(BigDecimal("38.89")),
+        )
+
+        // Monthly series: Jan = (8000-6000)/8000*100 = 25, Feb = (10000-5000)/10000*100 = 50
+        assertEquals(2, summary.monthlySeries.size)
+        assertEquals(jan2026, summary.monthlySeries[0].monthYear)
+        assertEquals(0, summary.monthlySeries[0].value.compareTo(BigDecimal("25")))
+        assertEquals(feb2026, summary.monthlySeries[1].monthYear)
+        assertEquals(0, summary.monthlySeries[1].value.compareTo(BigDecimal("50")))
+    }
+
+    @Test
+    fun `savings rate computes derived summary for single month`() {
+        val report =
+            Report(
+                name = ReportNames.SavingsRate.name,
+                withCumulativeBalance = false,
+                accounts =
+                    listOf(
+                        Report.Account(
+                            "Income",
+                            0,
+                            mapOf(jan2026 to BigDecimal("10000"), feb2026 to BigDecimal("8000")),
+                        ),
+                        Report.Account(
+                            "Taxes",
+                            1,
+                            mapOf(jan2026 to BigDecimal("2000"), feb2026 to BigDecimal("2000")),
+                        ),
+                        Report.Account(
+                            "Expenses",
+                            2,
+                            mapOf(jan2026 to BigDecimal("6000"), feb2026 to BigDecimal("4500")),
+                        ),
+                    ),
+            )
+
+        val tree = ReportTreeBuilder.build(report = report, periodMonths = listOf(feb2026))
+        val summary = assertNotNull(tree.savingsRateSummary)
+
+        // Feb: income = 8000, taxes = 2000 -> afterTax = 6000, expenses = 4500 -> netSaved = 1500 -> 25%
+        assertEquals(0, summary.afterTaxIncome.compareTo(BigDecimal("6000")))
+        assertEquals(0, summary.netSaved.compareTo(BigDecimal("1500")))
+        assertEquals(0, summary.savingsRatePercent.compareTo(BigDecimal("25")))
+        assertEquals(1, summary.monthlySeries.size)
+        assertEquals(feb2026, summary.monthlySeries.single().monthYear)
+        assertEquals(0, summary.monthlySeries.single().value.compareTo(BigDecimal("25")))
+    }
+
+    @Test
+    fun `savings rate returns zero percent when after-tax income is zero`() {
+        val report =
+            Report(
+                name = ReportNames.SavingsRate.name,
+                withCumulativeBalance = false,
+                accounts =
+                    listOf(
+                        Report.Account("Income", 0, mapOf(jan2026 to BigDecimal("1000"))),
+                        Report.Account("Taxes", 1, mapOf(jan2026 to BigDecimal("1000"))),
+                        Report.Account("Expenses", 2, mapOf(jan2026 to BigDecimal("500"))),
+                    ),
+            )
+
+        val tree = ReportTreeBuilder.build(report = report, periodMonths = listOf(jan2026))
+        val summary = assertNotNull(tree.savingsRateSummary)
+
+        assertEquals(0, summary.afterTaxIncome.compareTo(BigDecimal.ZERO))
+        assertEquals(0, summary.netSaved.compareTo(BigDecimal("-500")))
+        assertEquals(0, summary.savingsRatePercent.compareTo(BigDecimal.ZERO))
+        assertEquals(0, summary.monthlySeries.single().value.compareTo(BigDecimal.ZERO))
+    }
+
+    @Test
+    fun `net worth builds single balance series with ending balance, net change, peak, and low`() {
+        val report =
+            Report(
+                name = ReportNames.NetWorth.name,
+                withCumulativeBalance = true,
+                accounts =
+                    listOf(
+                        Report.Account(
+                            name = "Net Worth",
+                            order = 0,
+                            monthTotals =
+                                mapOf(
+                                    jan2026 to BigDecimal("100000"),
+                                    feb2026 to BigDecimal("108000"),
+                                    mar2026 to BigDecimal("105000"),
+                                ),
+                        ),
+                    ),
+            )
+
+        val tree = ReportTreeBuilder.build(report = report, periodMonths = listOf(jan2026, feb2026, mar2026))
+
+        assertEquals(ReportKind.Balance, tree.kind)
+        assertNull(tree.savingsRateSummary)
+        assertTrue(tree.hasData)
+        assertEquals("Net Worth", tree.root.displayName)
+        assertTrue(tree.root.children.isEmpty())
+        assertEquals(0, tree.root.summary.totalOrEnding.compareTo(BigDecimal("105000")))
+        assertEquals(0, tree.root.summary.periodChange!!.compareTo(BigDecimal("5000")))
+        assertEquals(MonthPoint(feb2026, BigDecimal("108000")), tree.root.summary.peakPoint)
+        assertEquals(MonthPoint(jan2026, BigDecimal("100000")), tree.root.summary.lowPoint)
+    }
+
+    @Test
+    fun `savings with cumulative balance false aggregates as flow with sum and monthly average`() {
+        val report =
+            Report(
+                name = ReportNames.Savings.name,
+                withCumulativeBalance = false,
+                accounts =
+                    listOf(
+                        Report.Account(
+                            name = "Savings",
+                            order = 0,
+                            monthTotals =
+                                mapOf(
+                                    jan2026 to BigDecimal("1000"),
+                                    feb2026 to BigDecimal("1500"),
+                                    mar2026 to BigDecimal("2000"),
+                                ),
+                        ),
+                        Report.Account(
+                            name = "Savings:Retirement",
+                            order = 1,
+                            monthTotals =
+                                mapOf(
+                                    jan2026 to BigDecimal("600"),
+                                    feb2026 to BigDecimal("900"),
+                                    mar2026 to BigDecimal("1200"),
+                                ),
+                        ),
+                    ),
+            )
+
+        val tree = ReportTreeBuilder.build(report = report, periodMonths = listOf(jan2026, feb2026, mar2026))
+
+        assertEquals(ReportKind.Flow, tree.kind)
+        assertNull(tree.savingsRateSummary)
+        assertEquals(0, tree.root.summary.totalOrEnding.compareTo(BigDecimal("4500")))
+        assertEquals(0, tree.root.summary.monthlyAvg!!.compareTo(BigDecimal("1500")))
+        assertNull(tree.root.summary.periodChange)
+
+        val retirement = tree.root.children.single()
+        assertEquals(0, retirement.summary.totalOrEnding.compareTo(BigDecimal("2700")))
+        assertEquals(0, retirement.summary.monthlyAvg!!.compareTo(BigDecimal("900")))
+    }
 }

@@ -107,6 +107,7 @@ class ReportViewModel(
                     currentNode = currentNode,
                     visibleRows = visibleRows,
                     detailState = detailState,
+                    focusedMonth = currentFocusedMonth,
                     isLoading = false,
                 )
             }

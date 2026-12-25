@@ -80,12 +80,16 @@ import com.ramitsuri.expensereports.model.ReportKind
 import com.ramitsuri.expensereports.model.ReportNames
 import com.ramitsuri.expensereports.model.ReportNode
 import com.ramitsuri.expensereports.model.ReportTree
+import com.ramitsuri.expensereports.model.SavingsRateSummary
 import com.ramitsuri.expensereports.model.formatted
+import com.ramitsuri.expensereports.utils.divideForCalculation
 import com.ramitsuri.expensereports.utils.format
 import com.ramitsuri.expensereports.utils.formatPercent
 import com.ramitsuri.expensereports.utils.formatted
 import expensereports.shared.generated.resources.Res
+import expensereports.shared.generated.resources.after_tax_income_label
 import expensereports.shared.generated.resources.cancel
+import expensereports.shared.generated.resources.net_worth
 import expensereports.shared.generated.resources.ok
 import expensereports.shared.generated.resources.period_custom
 import expensereports.shared.generated.resources.period_specific_month
@@ -96,6 +100,8 @@ import expensereports.shared.generated.resources.report_empty_title
 import expensereports.shared.generated.resources.report_ending
 import expensereports.shared.generated.resources.report_low
 import expensereports.shared.generated.resources.report_monthly_avg
+import expensereports.shared.generated.resources.report_net_change
+import expensereports.shared.generated.resources.report_net_saved
 import expensereports.shared.generated.resources.report_one_account_count
 import expensereports.shared.generated.resources.report_open_in_register
 import expensereports.shared.generated.resources.report_peak
@@ -107,6 +113,7 @@ import expensereports.shared.generated.resources.report_share_of_parent
 import expensereports.shared.generated.resources.report_tap_month_hint
 import expensereports.shared.generated.resources.report_total
 import expensereports.shared.generated.resources.report_view_transactions
+import expensereports.shared.generated.resources.savings_rate
 import expensereports.shared.generated.resources.year
 import kotlinx.datetime.Month
 import org.jetbrains.compose.resources.stringResource
@@ -164,16 +171,24 @@ fun ReportScreen(
 
             else -> {
                 val tree = viewState.tree!!
-                val currentNode = viewState.currentNode ?: tree.root
-                ReportDrillDownContent(
-                    tree = tree,
-                    currentNode = currentNode,
-                    breadcrumbs = viewState.breadcrumbs,
-                    rows = viewState.visibleRows,
-                    onDrillDown = onDrillDown,
-                    onBreadcrumbClick = onBreadcrumbClick,
-                    onRowClick = onRowClick,
-                )
+                if (viewState.selectedReport == ReportNames.NetWorth) {
+                    NetWorthFocusedContent(
+                        node = tree.root,
+                        focusedMonth = viewState.focusedMonth,
+                        onToggleFocusedMonth = onToggleFocusedMonth,
+                    )
+                } else {
+                    val currentNode = viewState.currentNode ?: tree.root
+                    ReportDrillDownContent(
+                        tree = tree,
+                        currentNode = currentNode,
+                        breadcrumbs = viewState.breadcrumbs,
+                        rows = viewState.visibleRows,
+                        onDrillDown = onDrillDown,
+                        onBreadcrumbClick = onBreadcrumbClick,
+                        onRowClick = onRowClick,
+                    )
+                }
             }
         }
     }
@@ -214,7 +229,12 @@ private fun ReportDrillDownContent(
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        if (!currentNode.isVirtual) {
+        val savingsRateSummary = tree.savingsRateSummary
+        if (savingsRateSummary != null) {
+            item(key = "savings_rate_summary") {
+                SavingsRateSummaryCard(summary = savingsRateSummary)
+            }
+        } else if (!currentNode.isVirtual) {
             item(key = "summary_strip") {
                 SummaryStrip(
                     node = currentNode,
@@ -254,6 +274,225 @@ private fun ReportDrillDownContent(
             HorizontalDivider(
                 color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
             )
+        }
+
+        item(key = "bottom_spacer") {
+            Spacer(modifier = Modifier.height(64.dp))
+        }
+    }
+}
+
+@Composable
+private fun SavingsRateSummaryCard(summary: SavingsRateSummary) {
+    val rateFormatted =
+        if (summary.savingsRatePercent.compareTo(BigDecimal.ZERO) == 0) {
+            "0%"
+        } else {
+            summary.savingsRatePercent.divideForCalculation(BigDecimal(100)).formatPercent()
+        }
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors =
+            CardDefaults.cardColors(
+                containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+            ),
+    ) {
+        Row(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            SummaryMetric(
+                label = stringResource(Res.string.after_tax_income_label),
+                value = summary.afterTaxIncome.format(),
+            )
+            SummaryMetric(
+                label = stringResource(Res.string.report_net_saved),
+                value = summary.netSaved.format(),
+                valueColor = deltaColor(summary.netSaved, ReportKind.Balance),
+            )
+            SummaryMetric(
+                label = stringResource(Res.string.savings_rate),
+                value = rateFormatted,
+                valueColor = deltaColor(summary.savingsRatePercent, ReportKind.Balance),
+            )
+        }
+    }
+}
+
+@Composable
+private fun NetWorthFocusedContent(
+    node: ReportNode,
+    focusedMonth: MonthYear?,
+    onToggleFocusedMonth: (MonthYear) -> Unit,
+) {
+    val summary = node.summary
+    val focusedPoint =
+        focusedMonth?.let { month ->
+            node.series.firstOrNull { it.monthYear == month }
+        }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        item(key = "net_worth_headline") {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors =
+                    CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                    ),
+            ) {
+                Column(
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(20.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = stringResource(Res.string.net_worth),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Text(
+                        text = summary.totalOrEnding.format(),
+                        style =
+                            MaterialTheme.typography.headlineLarge.copy(
+                                fontWeight = FontWeight.SemiBold,
+                                fontFeatureSettings = "tnum",
+                            ),
+                    )
+                    summary.periodChange?.let { change ->
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = formatSigned(change),
+                                style =
+                                    MaterialTheme.typography.titleMedium.copy(
+                                        fontWeight = FontWeight.Medium,
+                                        fontFeatureSettings = "tnum",
+                                    ),
+                                color = deltaColor(change, ReportKind.Balance),
+                            )
+                            Text(
+                                text = stringResource(Res.string.report_net_change),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        if (node.series.isNotEmpty()) {
+            item(key = "net_worth_chart") {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Surface(
+                        color =
+                            if (focusedPoint != null) {
+                                MaterialTheme.colorScheme.primaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.surfaceContainerLow
+                            },
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Row(
+                            modifier =
+                                Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            if (focusedPoint != null) {
+                                Text(
+                                    text = focusedPoint.monthYear.formatted(),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                )
+                                Text(
+                                    text = focusedPoint.value.format(),
+                                    style =
+                                        MaterialTheme.typography.titleMedium.copy(
+                                            fontWeight = FontWeight.SemiBold,
+                                            fontFeatureSettings = "tnum",
+                                        ),
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                )
+                            } else {
+                                Text(
+                                    text = stringResource(Res.string.report_tap_month_hint),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+
+                    InteractiveLineAreaChart(
+                        points = node.series,
+                        focusedMonth = focusedMonth,
+                        onMonthTapped = onToggleFocusedMonth,
+                        modifier =
+                            Modifier
+                                .fillMaxWidth()
+                                .height(240.dp),
+                    )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            text = node.series.first().monthYear.formatted(),
+                            style =
+                                MaterialTheme.typography.labelSmall.copy(
+                                    fontFeatureSettings = "tnum",
+                                ),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        if (node.series.size > 1) {
+                            Text(
+                                text = node.series.last().monthYear.formatted(),
+                                style =
+                                    MaterialTheme.typography.labelSmall.copy(
+                                        fontFeatureSettings = "tnum",
+                                    ),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        item(key = "net_worth_peak_low") {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                DetailKpiCard(
+                    label = stringResource(Res.string.report_peak),
+                    value = summary.peakPoint?.value?.format() ?: "-",
+                    subValue = summary.peakPoint?.monthYear?.formatted(),
+                    modifier = Modifier.weight(1f),
+                )
+                DetailKpiCard(
+                    label = stringResource(Res.string.report_low),
+                    value = summary.lowPoint?.value?.format() ?: "-",
+                    subValue = summary.lowPoint?.monthYear?.formatted(),
+                    modifier = Modifier.weight(1f),
+                )
+            }
         }
 
         item(key = "bottom_spacer") {

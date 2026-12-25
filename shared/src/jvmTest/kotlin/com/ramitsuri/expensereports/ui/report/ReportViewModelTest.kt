@@ -461,6 +461,178 @@ class ReportViewModelTest : BaseTest() {
             assertNull(netWorthDetail.detailState?.navigationTarget)
         }
 
+    @Test
+    fun `savings rate view state exposes derived summary for period and single month`() =
+        runTest(testDispatcher) {
+            runBlocking {
+                reportsDao.insert(
+                    listOf(
+                        Report(
+                            name = ReportNames.SavingsRate.name,
+                            withCumulativeBalance = false,
+                            accounts =
+                                listOf(
+                                    Report.Account(
+                                        name = "Income",
+                                        order = 0,
+                                        monthTotals =
+                                            mapOf(
+                                                jan2026 to BigDecimal("10000"),
+                                                feb2026 to BigDecimal("10000"),
+                                                mar2026 to BigDecimal("1000"),
+                                            ),
+                                    ),
+                                    Report.Account(
+                                        name = "Taxes",
+                                        order = 1,
+                                        monthTotals =
+                                            mapOf(
+                                                jan2026 to BigDecimal("2000"),
+                                                feb2026 to BigDecimal("2000"),
+                                                mar2026 to BigDecimal("1000"),
+                                            ),
+                                    ),
+                                    Report.Account(
+                                        name = "Expenses",
+                                        order = 2,
+                                        monthTotals =
+                                            mapOf(
+                                                jan2026 to BigDecimal("6000"),
+                                                feb2026 to BigDecimal("4000"),
+                                                mar2026 to BigDecimal("500"),
+                                            ),
+                                    ),
+                                ),
+                        ),
+                    ),
+                )
+            }
+            backgroundScope.launch { viewModel.viewState.collect {} }
+            runCurrent()
+
+            viewModel.onReportSelected(ReportNames.SavingsRate)
+            runCurrent()
+
+            val ytdState =
+                viewModel.viewState.first {
+                    !it.isLoading && it.selectedReport == ReportNames.SavingsRate
+                }
+            val ytdSummary = assertNotNull(ytdState.tree?.savingsRateSummary)
+            // Jan-Mar: Income = 21000, Taxes = 5000 -> afterTax = 16000, Expenses = 10500 -> netSaved = 5500
+            assertEquals(0, ytdSummary.afterTaxIncome.compareTo(BigDecimal("16000")))
+            assertEquals(0, ytdSummary.netSaved.compareTo(BigDecimal("5500")))
+            assertEquals(
+                0,
+                ytdSummary.savingsRatePercent
+                    .setScale(2, java.math.RoundingMode.HALF_EVEN)
+                    .compareTo(BigDecimal("34.38")),
+            )
+
+            // Single month with zero after-tax income (Mar: 1000 - 1000 = 0)
+            viewModel.onPeriodSelected(Period.SingleMonth(mar2026))
+            runCurrent()
+            val marState =
+                viewModel.viewState.first {
+                    !it.isLoading &&
+                        it.selectedReport == ReportNames.SavingsRate &&
+                        it.selectedPeriod == Period.SingleMonth(mar2026)
+                }
+            val marSummary = assertNotNull(marState.tree?.savingsRateSummary)
+            assertEquals(0, marSummary.afterTaxIncome.compareTo(BigDecimal.ZERO))
+            assertEquals(0, marSummary.netSaved.compareTo(BigDecimal("-500")))
+            assertEquals(0, marSummary.savingsRatePercent.compareTo(BigDecimal.ZERO))
+        }
+
+    @Test
+    fun `net worth view state exposes single series summary and toggles focused month without detail sheet`() =
+        runTest(testDispatcher) {
+            runBlocking {
+                reportsDao.insert(
+                    listOf(
+                        Report(
+                            name = ReportNames.NetWorth.name,
+                            withCumulativeBalance = true,
+                            accounts =
+                                listOf(
+                                    Report.Account(
+                                        name = "Net Worth",
+                                        order = 0,
+                                        monthTotals =
+                                            mapOf(
+                                                jan2026 to BigDecimal("100000"),
+                                                feb2026 to BigDecimal("105000"),
+                                                mar2026 to BigDecimal("112000"),
+                                            ),
+                                    ),
+                                ),
+                        ),
+                    ),
+                )
+            }
+            backgroundScope.launch { viewModel.viewState.collect {} }
+            runCurrent()
+
+            viewModel.onReportSelected(ReportNames.NetWorth)
+            runCurrent()
+
+            val state = viewModel.viewState.first { !it.isLoading && it.selectedReport == ReportNames.NetWorth }
+            assertEquals(ReportKind.Balance, state.tree?.kind)
+            assertEquals(0, state.tree!!.root.summary.totalOrEnding.compareTo(BigDecimal("112000")))
+            assertEquals(0, state.tree.root.summary.periodChange!!.compareTo(BigDecimal("12000")))
+            assertNull(state.detailState)
+            assertNull(state.focusedMonth)
+
+            viewModel.onToggleFocusedMonth(feb2026)
+            runCurrent()
+            val focused = viewModel.viewState.first { it.focusedMonth == feb2026 }
+            assertEquals(feb2026, focused.focusedMonth)
+            assertNull(focused.detailState)
+
+            viewModel.onToggleFocusedMonth(feb2026)
+            runCurrent()
+            val cleared = viewModel.viewState.first { it.focusedMonth == null }
+            assertNull(cleared.focusedMonth)
+        }
+
+    @Test
+    fun `savings report with cumulative balance false aggregates contributions as flow in view model`() =
+        runTest(testDispatcher) {
+            runBlocking {
+                reportsDao.insert(
+                    listOf(
+                        Report(
+                            name = ReportNames.Savings.name,
+                            withCumulativeBalance = false,
+                            accounts =
+                                listOf(
+                                    Report.Account(
+                                        name = "Savings",
+                                        order = 0,
+                                        monthTotals =
+                                            mapOf(
+                                                jan2026 to BigDecimal("1000"),
+                                                feb2026 to BigDecimal("2000"),
+                                                mar2026 to BigDecimal("3000"),
+                                            ),
+                                    ),
+                                ),
+                        ),
+                    ),
+                )
+            }
+            backgroundScope.launch { viewModel.viewState.collect {} }
+            runCurrent()
+
+            viewModel.onReportSelected(ReportNames.Savings)
+            runCurrent()
+
+            val state = viewModel.viewState.first { !it.isLoading && it.selectedReport == ReportNames.Savings }
+            val tree = assertNotNull(state.tree)
+            assertEquals(ReportKind.Flow, tree.kind)
+            assertEquals(0, tree.root.summary.totalOrEnding.compareTo(BigDecimal("6000")))
+            assertEquals(0, tree.root.summary.monthlyAvg!!.compareTo(BigDecimal("2000")))
+        }
+
     private class FakeApi : Api {
         override suspend fun getAccounts(baseUrl: String): Result<List<Account>> = Result.success(emptyList())
 

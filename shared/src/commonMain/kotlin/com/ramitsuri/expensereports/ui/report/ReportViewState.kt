@@ -32,6 +32,7 @@ data class ReportViewState(
     val currentNode: ReportNode? = null,
     val visibleRows: List<ReportNode> = emptyList(),
     val detailState: ReportDetailState? = null,
+    val focusedMonth: MonthYear? = null,
     val isLoading: Boolean = true,
 ) {
     val isEmpty: Boolean

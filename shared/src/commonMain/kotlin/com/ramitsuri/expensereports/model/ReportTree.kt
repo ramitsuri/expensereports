@@ -56,6 +56,13 @@ data class ReportNode(
     }
 }
 
+data class SavingsRateSummary(
+    val afterTaxIncome: BigDecimal,
+    val netSaved: BigDecimal,
+    val savingsRatePercent: BigDecimal,
+    val monthlySeries: List<MonthPoint> = emptyList(),
+)
+
 data class ReportTree(
     val name: String,
     val kind: ReportKind,
@@ -63,6 +70,7 @@ data class ReportTree(
     val isSingleMonth: Boolean,
     val root: ReportNode,
     val hasData: Boolean,
+    val savingsRateSummary: SavingsRateSummary? = null,
 ) {
     fun findNode(path: String): ReportNode? = root.findNode(path)
 }

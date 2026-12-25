@@ -87,6 +87,8 @@
     <string name="report_view_transactions">View Transactions</string>
     <string name="report_tap_month_hint">Tap a month to inspect its exact value</string>
     <string name="report_percent_of_parent">% of Parent</string>
+    <string name="report_net_saved">Net Saved</string>
+    <string name="report_net_change">Net Change</string>
 
     <string name="transactions_filter_from">From: %1$s</string>
     <string name="transactions_filter_from_account">From Account</string>
