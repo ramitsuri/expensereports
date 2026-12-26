@@ -40,7 +40,7 @@ sealed interface ReportNames {
     }
 
     companion object {
-        val all =
+        val all: List<ReportNames> by lazy {
             listOf(
                 NetWorth,
                 Income,
@@ -52,5 +52,6 @@ sealed interface ReportNames {
                 SavingsRate,
                 Savings,
             )
+        }
     }
 }

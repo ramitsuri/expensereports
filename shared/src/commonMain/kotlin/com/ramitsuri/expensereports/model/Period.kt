@@ -88,7 +88,7 @@ sealed interface Period {
     }
 
     companion object {
-        val all =
+        val all: List<Period> by lazy {
             listOf(
                 ThisMonth,
                 PreviousMonth,
@@ -100,6 +100,7 @@ sealed interface Period {
                 SingleMonth(MonthYear(Month.JANUARY, 2021)),
                 Custom(MonthYear(Month.JANUARY, 2021), MonthYear(Month.DECEMBER, 2021)),
             )
+        }
     }
 }
 
